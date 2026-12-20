@@ -4,7 +4,7 @@
 
 SteamLegacy помогает находить, устанавливать и запускать совместимые версии купленных игр на macOS Mojave 10.14.6. Официальный клиент Steam остаётся запущенным в фоне.
 
-[![Скачать SteamLegacy 1.0](https://img.shields.io/badge/Скачать-SteamLegacy_1.0-FF984D?style=for-the-badge)](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.0/SteamLegacy-1.0-6075-macOS-Intel.zip) · [Инструкция по установке](#установка) · [Что нового в 1.0](https://github.com/nareive3k/SteamLegacy/releases/tag/v1.0.0)
+[![Скачать SteamLegacy 1.0](https://img.shields.io/badge/Скачать-SteamLegacy_1.0-FF984D?style=for-the-badge)](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.0/SteamLegacy-1.0-6075-macOS-Intel.zip) · [Инструкция по установке](#установка) · [Гайд: Steam на Mojave](https://steam-mojave-start.coralmagpie3.chatgpt.site) · [Что нового в 1.0](https://github.com/nareive3k/SteamLegacy/releases/tag/v1.0.0)
 
 ![SteamLegacy на macOS Mojave: библиотека слева, карточка Dead Cells справа](steamlegacy-split.png)
 
