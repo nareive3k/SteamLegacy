@@ -4,11 +4,17 @@
 
 SteamLegacy помогает находить, устанавливать и запускать совместимые версии купленных игр на macOS Mojave 10.14.6. Официальный клиент Steam остаётся запущенным в фоне.
 
-[![Скачать SteamLegacy 1.0](https://img.shields.io/badge/Скачать-SteamLegacy_1.0-FF984D?style=for-the-badge)](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.0/SteamLegacy-1.0-6075-macOS-Intel.zip) · [Инструкция по установке](#установка) · [Гайд: Steam на Mojave](https://steam-mojave-start.coralmagpie3.chatgpt.site) · [Что нового в 1.0](https://github.com/nareive3k/SteamLegacy/releases/tag/v1.0.0)
+[![Скачать SteamLegacy 1.0](https://img.shields.io/badge/Скачать-SteamLegacy_1.0-FF984D?style=for-the-badge)](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.0/SteamLegacy-1.0-6075-macOS-Intel.zip) · [Инструкция по установке](#установка) · [Гайд: Steam на Mojave](https://steam-mojave-start.coralmagpie3.chatgpt.site) · [Исходники](source) · [Что нового в 1.0](https://github.com/nareive3k/SteamLegacy/releases/tag/v1.0.0)
 
 ![SteamLegacy на macOS Mojave: библиотека слева, карточка Dead Cells справа](steamlegacy-split.png)
 
 [Библиотека на всю ширину окна](steamlegacy-library.png)
+
+## Исходники и вход в Steam
+
+[Код релиза 1.0 (6075)](source) можно посмотреть прямо на GitHub. [Архив с исходниками и сборщиком](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.0/SteamLegacy-1.0-6075-source.zip) позволяет собрать приложение самостоятельно.
+
+Вход подтверждается QR-кодом в Steam. Сессия по умолчанию хранится локально в файле; её можно перенести в macOS Keychain. [Как это устроено и где смотреть в коде](source#как-работает-вход).
 
 ## Что умеет
 
