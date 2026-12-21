@@ -4,7 +4,7 @@
 
 SteamLegacy помогает находить, устанавливать и запускать совместимые версии купленных игр на macOS Mojave 10.14.6. Официальный клиент Steam остаётся запущенным в фоне.
 
-[![Обновить до SteamLegacy 1.0.2](https://img.shields.io/badge/Обновить-SteamLegacy_1.0.2-FF984D?style=for-the-badge)](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.2/SteamLegacy-6077-One-Click-Cloud.zip) · [Первая установка](#установка) · [Гайд: Steam на Mojave](https://steam-mojave-start.coralmagpie3.chatgpt.site) · [Исходники](source) · [Что нового в 1.0.2](https://github.com/nareive3k/SteamLegacy/releases/tag/v1.0.2)
+[![Скачать SteamLegacy 1.0.2](https://img.shields.io/badge/Скачать-SteamLegacy_1.0.2-FF984D?style=for-the-badge)](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.2/SteamLegacy-1.0.2-6077-macOS-Intel.zip) · [Первая установка](#установка) · [Гайд: Steam на Mojave](https://steam-mojave-start.coralmagpie3.chatgpt.site) · [Исходники](source) · [Что нового в 1.0.2](https://github.com/nareive3k/SteamLegacy/releases/tag/v1.0.2)
 
 ![SteamLegacy на macOS Mojave: библиотека слева, карточка Dead Cells справа](steamlegacy-split.png)
 
@@ -29,9 +29,9 @@ SteamLegacy помогает находить, устанавливать и з�
 
 ## Установка
 
-**Обновление с 6076:** закройте SteamLegacy, оставьте Steam открытым, распакуйте [ZIP 6077](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.2/SteamLegacy-6077-One-Click-Cloud.zip) и запустите `install.command`. Steam и игры не переустанавливаются.
-
-**Первая установка:** сначала скачайте и распакуйте [установщик 6076](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.1/SteamLegacy-1.0-6076-macOS-Intel.zip) (не архив `Source code.zip`), запустите `install.command`, затем обновитесь до 6077. Для первой установки нужны интернет и Apple Command Line Tools, полный Xcode не требуется.
+1. Скачайте и полностью распакуйте [ZIP 6077](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.2/SteamLegacy-1.0.2-6077-macOS-Intel.zip). Этот архив подходит и для первой установки, и для обновления.
+2. Если SteamLegacy открыт, закройте его. Официальный Steam можно оставить открытым. Запустите `install.command`.
+3. Для первой установки нужны интернет и Apple Command Line Tools; полный Xcode не нужен. При обновлении Steam и игры не переустанавливаются.
 
 Подтвердите вход в библиотеку по QR-коду в мобильном Steam. Если официальный клиент попросит войти отдельно, используйте тот же аккаунт и оставьте клиент запущенным.
 
@@ -40,4 +40,5 @@ SteamLegacy помогает находить, устанавливать и з�
 Работа 6077 проверена автором на MacBook Pro 13″ Mid 2012 (Intel Core i5, Intel HD Graphics 4000, 8 ГБ ОЗУ, macOS Mojave 10.14.6). Совместимость и Steam Cloud зависят от игры и её версии. Приложение не подписано Developer ID.
 
 SteamLegacy не связан с Valve. Требуется собственный аккаунт Steam и лицензия на игру.
+
 
