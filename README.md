@@ -4,7 +4,7 @@
 
 SteamLegacy помогает находить, устанавливать и запускать совместимые версии купленных игр на macOS Mojave 10.14.6. Официальный клиент Steam остаётся запущенным в фоне.
 
-[![Скачать SteamLegacy 1.0](https://img.shields.io/badge/Скачать-SteamLegacy_1.0-FF984D?style=for-the-badge)](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.0/SteamLegacy-1.0-6075-macOS-Intel.zip) · [Инструкция по установке](#установка) · [Гайд: Steam на Mojave](https://steam-mojave-start.coralmagpie3.chatgpt.site) · [Исходники](source) · [Что нового в 1.0](https://github.com/nareive3k/SteamLegacy/releases/tag/v1.0.0)
+[![Скачать SteamLegacy 1.0.1](https://img.shields.io/badge/Скачать-SteamLegacy_1.0.1-FF984D?style=for-the-badge)](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.1/SteamLegacy-1.0-6076-macOS-Intel.zip) · [Инструкция по установке](#установка) · [Гайд: Steam на Mojave](https://steam-mojave-start.coralmagpie3.chatgpt.site) · [Исходники](source) · [Что нового в 1.0.1](https://github.com/nareive3k/SteamLegacy/releases/tag/v1.0.1)
 
 ![SteamLegacy на macOS Mojave: библиотека слева, карточка Dead Cells справа](steamlegacy-split.png)
 
@@ -30,8 +30,8 @@ SteamLegacy помогает находить, устанавливать и з�
 ## Установка
 
 1. Скачайте ZIP по кнопке выше. Не выбирайте автоматически созданный архив `Source code.zip`.
-2. Распакуйте архив целиком и откройте `install.command`.
-3. Следуйте подсказкам установщика. Компиляция и Apple Command Line Tools не нужны; может понадобиться интернет для установки Python и зависимостей.
+2. Распакуйте архив целиком, закройте SteamLegacy, если он открыт, и откройте `install.command`.
+3. Следуйте подсказкам установщика. Сборка 6076 собирается на Mac и требует Apple Command Line Tools, но не Xcode. При обновлении с 6075 Steam и игры не переустанавливаются. Для чистой установки нужен интернет.
 4. Подтвердите вход в библиотеку по QR-коду в мобильном Steam. Если официальный клиент попросит войти отдельно, используйте тот же аккаунт и оставьте клиент запущенным в фоне.
 5. Если пользуетесь ручной синхронизацией SteamLegacy, не включайте штатный Steam Cloud. Используйте кнопку **Cloud** до и после игры.
 
