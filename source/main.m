@@ -1117,7 +1117,7 @@ static const CGFloat SLLibraryArtLeading = 13;
         NSFileManager *fm=[NSFileManager defaultManager];
         if([fm fileExistsAtPath:[self path:@"account.config"]]||[fm fileExistsAtPath:[self path:@"keychain.enabled"]])[self refresh:nil];else [self login:nil];
     }else if(!self.task&&[self read:@"library.json"] && ![[self read:@"library.json"][@"filtered"] boolValue])[self refresh:nil];else if(!self.task)[self scan:nil];[self showCover];
-    [self runtimeLog:@"SteamLegacy 1.0.3 / 6084 Cloud verified commit runtime session started"];
+    [self runtimeLog:@"SteamLegacy 1.0.4 / 6086 Cloud system proxy runtime session started"];
 }
 - (NSString *)thumbPath:(NSString *)appid {return [[self path:@"Thumbs"] stringByAppendingPathComponent:[appid stringByAppendingString:@".png"]];}
 - (NSImage *)thumbnail:(NSString *)appid {

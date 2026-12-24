@@ -15,6 +15,7 @@ def failure_reason(error):
     def named(*names):return any(type(x).__name__ in names for x in nodes)
     def is_errno(*values):return any(isinstance(x,OSError) and x.errno in values for x in nodes)
     if has(ssl.SSLCertVerificationError):return 'проверка сертификата не пройдена'
+    if named('ProxyError'):return 'не удалось подключиться через системный прокси'
     if has(ssl.SSLError) or named('SSLError'):return 'ошибка TLS'
     if has(socket.gaierror) or named('NameResolutionError'):return 'не удалось разрешить имя сервера (DNS)'
     if named('ConnectTimeout'):return 'истекло время подключения'

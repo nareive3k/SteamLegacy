@@ -754,8 +754,9 @@ def main():
                     if not errors and any(r['local_root']=='GameInstall' for r in active):
                         shipped=installed_depot_names(downloader,data,guard,status)
                 with gevent.Timeout(900),requests.Session() as http:
-                    http.trust_env=False
-                    result=manual_cloud_sync.sync(ROOT,home,app,steamid,folder,ufs,session.steam_client,http,guard,status,
+                    from cloud_proxy import CloudHTTPS
+                    cloud_http=CloudHTTPS(http,status)
+                    result=manual_cloud_sync.sync(ROOT,home,app,steamid,folder,ufs,session.steam_client,cloud_http,guard,status,
                                                   shipped=shipped,played=lambda since: cloud_played(ROOT,app,folder,since),
                                                   manifest_loader=lambda: installed_depot_names(downloader,data,guard,status),
                                                   play_window=lambda since: cloud_play_window(ROOT,app,folder,since),
