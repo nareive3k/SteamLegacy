@@ -17,19 +17,20 @@ if [[ -e "$TARGET" ]]; then
     oldplist="$TARGET/Contents/Info.plist"
     ident="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$oldplist" 2>/dev/null || true)"
     ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$oldplist" 2>/dev/null || true)"
-    [[ "$ident" == local.steamlegacy.client && ( "$ver" == 6075 || "$ver" == 6076 || "$ver" == 6077 || "$ver" == 6078 || "$ver" == 6079 || "$ver" == 6080 || "$ver" == 6081 || "$ver" == 6082 || "$ver" == 6083 || "$ver" == 6084 ) ]] || fail 'Существующая установка не 6075/6076/6077/6078/6079/6080/6081/6082/6083/6084. Ничего не заменено.'
+    [[ "$ident" == local.steamlegacy.client && ( "$ver" == 6075 || "$ver" == 6076 || "$ver" == 6077 || "$ver" == 6078 || "$ver" == 6079 || "$ver" == 6080 || "$ver" == 6081 || "$ver" == 6082 || "$ver" == 6083 || "$ver" == 6084 || "$ver" == 6085 || "$ver" == 6086 ) ]] || fail 'Существующая установка не 6075/6076/6077/6078/6079/6080/6081/6082/6083/6084/6085/6086. Ничего не заменено.'
     update=1
 fi
 /usr/bin/xcrun --find clang >/dev/null || fail 'Для этого установщика нужны Apple Command Line Tools. Ничего не заменено.'
-BUILD="$(mktemp -d "${TMPDIR:-/tmp}/steamlegacy6084.XXXXXX")"
+BUILD="$(mktemp -d "${TMPDIR:-/tmp}/steamlegacy6086.XXXXXX")"
 trap '/bin/rm -rf "$BUILD"' EXIT
 APP="$BUILD/SteamLegacy.app"
 /usr/bin/ditto "$APP_TEMPLATE" "$APP"
 mkdir -p "$APP/Contents/MacOS"
 R="$APP/Contents/Resources"
-echo 'Собираю SteamLegacy 6084 для Intel Mac…'
+echo 'Собираю SteamLegacy 6086 для Intel Mac…'
 /usr/bin/xcrun clang -arch x86_64 -mmacosx-version-min=10.14 -fobjc-arc -framework Cocoa -framework CoreImage -framework CoreGraphics -framework ImageIO -framework QuartzCore "$HERE/source/main.m" "$HERE/source/resource_panel.m" -o "$APP/Contents/MacOS/SteamLegacy"
 /usr/bin/xcrun clang -arch x86_64 -mmacosx-version-min=10.14 -fobjc-arc -framework Foundation -framework Security "$HERE/source/keychain.m" -o "$R/sl-keychain"
+/usr/bin/xcrun clang -arch x86_64 -mmacosx-version-min=10.14 -fobjc-arc -framework Foundation -framework CFNetwork "$HERE/source/cloud_proxy.m" -o "$R/sl-cloud-proxy"
 source "$HERE/setup_runtime.sh"
 cd "$R"
 if [[ "$update" == 1 ]]; then
@@ -58,7 +59,7 @@ import py_compile, sys
 from pathlib import Path
 assert sys.version_info[:2] == (3, 11)
 source, target = map(Path, sys.argv[1:])
-for name in ("backend", "persistent_worker", "parallel_actions", "cloud_netdiag", "cloud_slot", "cloud_restore", "unified_cloud"):
+for name in ("backend", "persistent_worker", "parallel_actions", "cloud_netdiag", "cloud_proxy", "cloud_slot", "cloud_restore", "unified_cloud"):
     py_compile.compile(str(source / (name + ".py")), cfile=str(target / (name + ".pyc")), dfile=name + ".py",
                        doraise=True, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
 PYCOMPILE
@@ -67,7 +68,7 @@ SELF="$("$PYTHON" -E -s -B onboarding.pyc --self-test)"
 printf '%s\n' "$SELF"
 "$PYTHON" -E -s -B -c 'from pydepotdownloader import steam3_session
 import backend, credentials, managed_runtime, persistent_worker, session_cache, parallel_actions
-import cloud_session, process_session, unified_cloud, cloud_netdiag, manual_cloud_sync, manual_cloud_paths, universal_save, compat'
+import cloud_session, process_session, unified_cloud, cloud_netdiag, cloud_proxy, manual_cloud_sync, manual_cloud_paths, universal_save, compat'
 if [[ "$update" == 0 ]]; then
     sl_prepare_steam
 else
