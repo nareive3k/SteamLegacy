@@ -6,9 +6,9 @@ SteamLegacy помогает находить, устанавливать и з�
 
 [![Скачать SteamLegacy 1.0.3](https://img.shields.io/badge/Скачать-SteamLegacy_1.0.3-FF984D?style=for-the-badge)](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.3/SteamLegacy-1.0.3-6084-macOS-Intel.zip) · [Установка](#установка) · [Гайд: Steam на Mojave](https://steam-mojave-start.coralmagpie3.chatgpt.site) · [Исходники](source) · [Релиз 1.0.3](https://github.com/nareive3k/SteamLegacy/releases/tag/v1.0.3)
 
-![SteamLegacy на macOS Mojave: библиотека слева, карточка Dead Cells справа (предыдущий интерфейс)](steamlegacy-split.png)
+![SteamLegacy 1.0.3 на macOS Mojave: библиотека слева, карточка Dead Cells справа](steamlegacy-split.png)
 
-[Библиотека на всю ширину окна (предыдущий интерфейс)](steamlegacy-library.png)
+![SteamLegacy 1.0.3: библиотека на всю ширину окна](steamlegacy-library.png)
 
 ## Что нового в 1.0.3 (6084)
 
