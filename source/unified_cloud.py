@@ -5,6 +5,7 @@ import native_bridge as nb
 from cloud_slot import Stop, need, rpc, sig, safe, allowed_url, ReadbackRetry, READ_DELAYS
 from cloud_discovery import rule_rows, locate, roots, local_rev, scan_local, MAX_BYTES, MAX_FILES
 from cloud_restore import fetch
+from cloud_netdiag import failure_reason as put_error_reason, host_marker, TransportReadbackRetry
 PLATFORMS={'all','windows','macos','linux','android','iphoneos','switch'}
 
 STEAM64_BASE=76561197960265728
@@ -110,34 +111,6 @@ MAX_SCAN_ENTRIES=20000
 
 
 
-def put_error_reason(error):
-    """Only fixed labels from exception types and errno, never exception text."""
-    import errno, socket, ssl
-    from requests import exceptions as req
-    from urllib3 import exceptions as urllib
-    seen=set();pending=[error];nodes=[]
-    while pending and len(seen)<24:
-        node=pending.pop()
-        if not isinstance(node, BaseException) or id(node) in seen:continue
-        seen.add(id(node));nodes.append(node)
-        pending.extend((node.__cause__,node.__context__,getattr(node,'reason',None),getattr(node,'original_error',None)))
-        pending.extend(x for x in node.args[:12] if isinstance(x,BaseException))
-    def has(*types):return any(isinstance(x,types) for x in nodes)
-    def is_errno(*values):return any(isinstance(x,OSError) and x.errno in values for x in nodes)
-    if has(req.SSLError,urllib.SSLError,ssl.SSLError):return 'ошибка TLS'
-    if has(socket.gaierror,getattr(urllib,'NameResolutionError',socket.gaierror)):return 'не удалось разрешить имя сервера (DNS)'
-    if has(req.ConnectTimeout):return 'истекло время подключения'
-    if has(req.ReadTimeout,urllib.ReadTimeoutError):return 'истекло время ожидания ответа'
-    if has(ConnectionRefusedError) or is_errno(errno.ECONNREFUSED):return 'соединение отклонено'
-    if has(ConnectionResetError) or is_errno(errno.ECONNRESET):return 'соединение сброшено'
-    if has(BrokenPipeError) or is_errno(errno.EPIPE):return 'соединение оборвалось при отправке'
-    # NewConnectionError is a subclass of ConnectTimeoutError, but does not
-    # itself prove a timeout. Only classify the unambiguous timeout wrapper.
-    if any(isinstance(x,urllib.ConnectTimeoutError) and not isinstance(x,urllib.NewConnectionError) for x in nodes):
-        return 'истекло время подключения'
-    return 'нет HTTP-ответа; причина соединения не определена'
-
-
 
 _STORAGE_ERROR_CODES=frozenset("""
     AccessDenied AuthenticationFailed AuthorizationFailure AuthorizationPermissionMismatch
@@ -201,7 +174,7 @@ def upload_cleanup(client,method,params):
         return None
 
 
-def upload(client,http,app,name,data,platforms,check,*,before_put=None):
+def upload(client,http,app,name,data,platforms,check,*,before_put=None,before_commit=None,after_commit=None):
     from requests.exceptions import RequestException
     from cloud_slot import storage_request
     need(set(platforms)<=PLATFORMS and ('all' in platforms or 'macos' in platforms),
@@ -221,18 +194,27 @@ def upload(client,http,app,name,data,platforms,check,*,before_put=None):
                 with http.put(url,data=data,headers=headers,timeout=(15,60),allow_redirects=False,stream=True) as resp:
                     code=int(resp.status_code)
                     if code not in (200,201,204):
-                        raise Stop('Cloud: хранилище вернуло ошибку на HTTPS PUT ('+storage_diagnostic(resp,code)+').')
+                        raise Stop('Cloud: HTTPS PUT '+host_marker(url)+' — '+storage_diagnostic(resp,code)+'.')
             except RequestException as e:
                 reason=put_error_reason(e)
                 if reason.startswith('нет HTTP-ответа; '):reason=reason.split('; ',1)[1]
-                raise Stop('Cloud: HTTPS PUT не подтверждён: '+reason+'. HTTP-ответ не получен.') from None
+                raise Stop('Cloud: HTTPS PUT '+host_marker(url)+' — '+reason+'. HTTP-ответ не получен.') from None
             # Saves may have changed or the game may have restarted during PUT.
             check();put=True
         finally:
             params=dict(appid=app,transfer_succeeded=put,filename=name,file_sha=desired[1])
             label='хранилище приняло PUT (HTTP %d), но Valve не подтвердила запись (CommitHTTPUpload)'%code if put else ''
+            # Persist the fact that a successful PUT is about to be committed.
+            # A lost Commit reply is ambiguous; this marker forbids duplicate
+            # writes after a crash, even before the confirmed marker is saved.
+            if put and before_commit is not None:
+                try:before_commit()
+                except BaseException:
+                    upload_cleanup(client,'CommitHTTPUpload',dict(params,transfer_succeeded=False))
+                    raise
             c=upload_stage(client,'CommitHTTPUpload',params,label,rpc) if put else upload_cleanup(client,'CommitHTTPUpload',params)
             committed=put and c is not None and bool(c.file_committed)
+            if committed and after_commit is not None:after_commit()
         need(committed,'Cloud: '+label+'.')
     finally:
         params=dict(appid=app,batch_id=batch,batch_eresult=1 if committed else 2)
@@ -241,23 +223,42 @@ def upload(client,http,app,name,data,platforms,check,*,before_put=None):
                          'Valve подтвердила запись, но не закрыла операцию; проверь Cloud, не отправляй заново',rpc)
         else:upload_cleanup(client,'CompleteAppUploadBatchBlocking',params)
 
+class VerifiedTargetOnly(Stop):
+    """The exact uploaded target is proven, but another remote row changed."""
+
+
 def verify_uploaded(client,http,app,name,data,expected,platforms,guard,fetcher=None):
-    """Retry reads only. A committed file is not synchronized until bytes match."""
+    """Poll reads only. A committed file is not synchronized until bytes match."""
     if fetcher is None:fetcher=fetch
     desired=sig(data)
     updated=dict(expected);updated[name]=(desired,platforms)
+    target=updated[name]
+    last_read=None
     for delay in READ_DELAYS:
         if delay:time.sleep(delay)
-        guard();rows=get_rows(client,app);fresh=revisions(rows)
-        if fresh!=updated:
-            need(fresh==expected,'Cloud: неожиданная ревизия после отправки')
+        guard()
+        try:rows=get_rows(client,app)
+        except Stop as e:raise Stop('Cloud: проверка списка после PUT — '+str(e)) from None
+        fresh=revisions(rows)
+        # A stale list, temporarily missing target or transitional platform
+        # mask is not evidence that we should transmit again. Poll reads only.
+        if fresh.get(name)!=target:
             continue
         try:remote=fetcher(http,rows[name][2],desired)
-        except ReadbackRetry:continue
+        except ReadbackRetry as e:
+            if isinstance(e,TransportReadbackRetry):last_read=str(e)
+            continue
         need(remote==data,'Cloud: записанные байты не совпадают; повторной отправки не было')
-        guard();need(revisions(get_rows(client,app))==updated,'Cloud: ревизия изменилась во время проверки записи')
-        return updated
-    raise Stop('Cloud: Valve подтвердила запись, но скачивание для проверки не подтвердило результат. Повторной отправки не было.')
+        guard()
+        final=revisions(get_rows(client,app))
+        if final.get(name)!=target:
+            continue
+        if fresh==updated and final==updated:
+            return updated
+        # The target is stable and its exact bytes were verified. Never absorb
+        # changes to unrelated rows, or continue sending a batch against them.
+        raise VerifiedTargetOnly('Cloud: отправленный файл подтверждён скачиванием; другие облачные записи изменились. Остальные файлы не отправлены.')
+    raise Stop((last_read+' ' if last_read else 'Cloud: ')+'Valve подтвердила запись, но проверка скачиванием не завершена. Повторной записи нет.')
 
 
 def expand_account_path(value,steamid):

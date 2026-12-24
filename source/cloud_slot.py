@@ -39,7 +39,12 @@ def read(p,root):
     finally:
         for fd in reversed(fds):os.close(fd)
 def rpc(client,name,params):
-    r=client.send_um_and_wait('Cloud.'+name+'#1',params,timeout=30)
+    from gevent import Timeout
+    from cloud_netdiag import failure_reason
+    try:r=client.send_um_and_wait('Cloud.'+name+'#1',params,timeout=30)
+    except InterruptedError:raise
+    except (Exception,Timeout) as e:
+        raise Stop('Cloud: Valve API '+name+' — '+failure_reason(e)+'.') from None
     need(r is not None,'Steam не ответил на '+name+' за 30 с')
     code=int(r.header.eresult)
     if code!=1:

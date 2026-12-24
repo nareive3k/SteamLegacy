@@ -5,10 +5,12 @@ import json
 import os
 import re
 import time
+from pathlib import Path
 
-from cloud_slot import Stop, need, safe, read, sig, atomic_bytes
+from cloud_slot import Stop, need, safe, read, sig, atomic_bytes, ReadbackRetry, READ_DELAYS
 from cloud_restore import fetch, publish
-from unified_cloud import auto_review_plan, get_rows, revisions, upload, verify_uploaded, MAX_TOTAL
+from cloud_netdiag import TransportReadbackRetry
+from unified_cloud import auto_review_plan, get_rows, revisions, upload, verify_uploaded, VerifiedTargetOnly, MAX_TOTAL
 
 
 class OccupiedSaves(Stop):
@@ -52,6 +54,9 @@ def _run(state, root, home, app, steamid, folder, ufs, client, http, guard, noti
          'Cloud: журнал принадлежит другой установке.')
     files = record.get('files')
     local_only = record.setdefault('local_only', {})
+    verified_cutoffs=record.setdefault('verified_cutoffs',{})
+    need(isinstance(verified_cutoffs,dict) and all(isinstance(k,str) and type(v) in (int,float) and 0<=v<float('inf') for k,v in verified_cutoffs.items()),
+         'Cloud: повреждена метка подтверждённой отправки.')
     need(isinstance(local_only, dict), 'Cloud: повреждён журнал местных файлов.')
     need(isinstance(files, dict) and 'pending' in record and 'pulled_at' in record,
          'Cloud: повреждён журнал.')
@@ -78,19 +83,120 @@ def _run(state, root, home, app, steamid, folder, ufs, client, http, guard, noti
             os.close(fd)
     def entry(p, data, pl):
         return dict(path=str(p), rev=list(sig(data)), digest=digest(data), platforms=list(pl))
-    # A pending PUT can only be reconciled by downloading, never by retransmitting.
+    def mark_pending(stage):
+        need(record['pending'] is not None,'Cloud: отсутствует журнал отправки.')
+        record['pending'][stage]=True
+        persist()
+
+    def finish_target(name, desired, *, resume=False):
+        pending=record['pending']
+        cutoff=pending.get('created',state.stat().st_mtime)
+        need(type(cutoff) in (int,float) and 0<=cutoff<float('inf'),'Cloud: повреждена метка отправки.')
+        # Only a genuinely new Play can authorize NEW bytes of this just-
+        # verified target. Earlier play remains usable for unsent other files.
+        verified_cutoffs[name]=max(verified_cutoffs.get(name,0),cutoff)
+        files[name]=desired
+        local_only.pop(name,None)
+        record['pending']=None
+        if resume:
+            if record['pulled_at'] is None:
+                # A partially completed first upload has a proved target,
+                # while the original Play receipt is still valid for others.
+                record['pulled_at']=0
+            # Do not consume the play receipt for unsent files or new progress.
+            record['resume_verified']=True
+        persist()
+
+    def confirm_pending(pending):
+        # The journal already binds an exact app/account/installation/path.
+        # This operation only updates the journal after byte proof; it never
+        # reads or writes local game bytes and never enrolls unrelated rows.
+        desired=pending['entry']; name=pending['name']
+        need(isinstance(name,str) and 0<len(name)<=1024 and not any(ord(c)<32 for c in name),
+             'Cloud: повреждено имя предыдущей отправки.')
+        safe(Path(desired['path']),home)
+        known=files.get(name)
+        need(known is None or known['path']==desired['path'],
+             'Cloud: изменился путь предыдущей отправки.')
+        previous=pending.get('prior')
+        need(previous is None or isinstance(previous,dict) and previous.get('path')==desired['path'],
+             'Cloud: изменился путь исходной версии.')
+        target=(tuple(desired['rev']),tuple(desired['platforms']))
+        last_read=None
+        for delay in READ_DELAYS:
+            if delay:time.sleep(delay)
+            guard()
+            fresh=get_rows(client,int(app)); row=fresh.get(name)
+            if row is None or (row[0],row[1])!=target:continue
+            try:data=fetch(http,row[2],row[0])
+            except ReadbackRetry as e:
+                if isinstance(e,TransportReadbackRetry):last_read=str(e)
+                continue
+            need(list(sig(data))==desired['rev'] and digest(data)==desired['digest'],
+                 'Cloud: байты предыдущей отправки не подтверждены; повторной отправки не будет.')
+            guard(); final=get_rows(client,int(app))
+            if revisions(final).get(name)!=target:continue
+            # A known unrelated record may have diverged. Never adopt it,
+            # even if the exact pending target has now been proven.
+            others_changed=any(n!=name and (
+                n not in final or list(final[n][0])!=entry['rev'] or list(final[n][1])!=entry['platforms'])
+                for n,entry in files.items())
+            fresh_revs,final_revs=revisions(fresh),revisions(final)
+            during_read=any(n!=name and fresh_revs.get(n)!=final_revs.get(n)
+                            for n in set(fresh)|set(final))
+            snapshot=pending.get('snapshot')
+            if snapshot is not None:
+                need(isinstance(snapshot,dict),'Cloud: повреждён снимок предыдущей отправки.')
+                final_json={n:[list(v[0]),list(v[1])] for n,v in final_revs.items()}
+                others_changed=others_changed or any(n!=name and snapshot.get(n)!=final_json.get(n)
+                        for n in set(snapshot)|set(final_json))
+            finish_target(name,desired,resume=True)
+            return dict(phase='verify_partial' if others_changed or during_read else 'verify',
+                        equal=0,download=0,upload=0,skipped=0)
+        raise Stop((last_read+' ' if last_read else 'Cloud: ')+'предыдущая отправка пока не подтверждена скачиванием. Повторной отправки не было.')
+
+    # Reconciliation never trusts a timeout or a metadata-only match. A
+    # distinct old baseline is eligible for an exact, guarded manual retry.
     pending = record['pending']
     pending_name = pending.get('name') if pending is not None else None
+    retry_pending = False
+    prior = None
     if pending is not None:
         desired = pending['entry']
         row = rows.get(pending_name)
-        need(row and list(row[0]) == desired['rev'] and list(row[1]) == desired['platforms'],
-             'Cloud: предыдущая отправка не подтверждена; повторной отправки не будет.')
-        need(digest(fetch(http, row[2], row[0])) == desired['digest'],
-             'Cloud: байты предыдущей отправки не подтверждены; повторной отправки не будет.')
+        for marker in ('commit_requested','committed'):
+            need(marker not in pending or pending[marker] is True,'Cloud: повреждён этап отправки.')
+        if pending.get('commit_requested') or pending.get('committed') or (
+                row and list(row[0])==desired['rev'] and list(row[1])==desired['platforms']):
+            return confirm_pending(pending)
+        else:
+            known = files.get(pending_name)
+            if 'prior' in pending:
+                prior = pending['prior']
+                need(prior is None or isinstance(prior,dict) and isinstance(prior.get('rev'),list) and
+                     isinstance(prior.get('platforms'),list) and
+                     re.fullmatch(r'[0-9a-f]{64}',prior.get('digest','')),
+                     'Cloud: повреждена исходная ревизия предыдущей отправки.')
+            elif known is not None:
+                prior = known  # 6077: durable common ancestor, if available.
+            else:
+                raise Stop('Cloud: нет подтверждённой исходной версии предыдущей отправки. Ничего не заменено.')
+            def old_matches(row):
+                if prior is None:
+                    return row is None
+                return (row is not None and list(row[0]) == prior['rev'] and
+                        list(row[1]) == prior['platforms'] and
+                        digest(fetch(http,row[2],row[0])) == prior['digest'])
+            need(old_matches(row),'Cloud: облако отличается от исходной и отправленной версии. Ничего не заменено.')
+            current()
+            retry_pending = True
     planning_base = {n: v['rev'] for n, v in files.items()}
-    if pending is not None:
+    if pending is not None and not retry_pending:
         planning_base[pending_name] = pending['entry']['rev']
+    elif retry_pending and prior is None:
+        planning_base.pop(pending_name,None)
+    elif retry_pending:
+        planning_base[pending_name]=prior['rev']
     if ufs.get('savefiles'):
         plan = auto_review_plan(home, folder, ufs, rows, planning_base, identity, shipped)
     else:
@@ -104,7 +210,7 @@ def _run(state, root, home, app, steamid, folder, ufs, client, http, guard, noti
         baseline = cache_baseline(since,interval) if interval and cache_baseline else None
         prior_entries=dict(files)
         if pending is not None:
-            prior_entries[pending_name]=desired
+            prior_entries[pending_name]=(dict(desired,rev=prior['rev'],digest=prior['digest'],platforms=prior['platforms']) if retry_pending and prior else desired)
         plan = remote_plan(root, home, folder, ufs, rows, planning_base, identity, shipped,
                            manifest_loader=manifest_loader, prior_paths=prior_paths, cache_window=window, cache_confirmation=cache_confirmation,
                            cache_baseline=baseline, prior_entries=prior_entries,
@@ -127,12 +233,82 @@ def _run(state, root, home, app, steamid, folder, ufs, client, http, guard, noti
     if pending is not None:
         need(str(paths.get(pending_name)) == desired['path'], 'Cloud: изменился путь предыдущей отправки.')
         current()
-        files[pending_name] = desired
-        local_only.pop(pending_name, None)
-        record['pending'] = None
-        record['pulled_at'] = time.time()
-        persist()
-        return dict(phase='verify', equal=0, download=0, upload=1, skipped=len(plan['skipped']))
+        # A committed old intent is a newly proved ancestor; an uncommitted
+        # intent may only be retried against the existing proved prior.
+        ancestor = prior if retry_pending else desired
+        path = paths[pending_name]
+        data = read(path,home) if path.exists() else None
+        changed = data is not None and (list(sig(data)) != desired['rev'] or digest(data) != desired['digest'])
+        if retry_pending:
+            need(data is not None,'Cloud: местный файл предыдущей отправки отсутствует. Ничего не отправлено.')
+        if changed:
+            # 6077/6078 did not record an intent timestamp. The journal was
+            # persisted immediately before PUT and not edited on failure.
+            # Its mtime is a conservative legacy lower bound for a new Play.
+            cutoff = max(record['pulled_at'] or 0, pending.get('created', state.stat().st_mtime))
+            need(played(cutoff) if callable(played) else bool(played),
+                 'Cloud: местный файл изменился. Запусти игру через «Играть», сохранись, закрой её и нажми Cloud.')
+        write = retry_pending or changed
+        reconciled_without_send=False
+        if write:
+            need(cache_confirmation is None and replace_confirmation is None,
+                 'Cloud: нажми обычную кнопку Cloud для повторной проверки.')
+            need(list(policies[pending_name]) == desired['platforms'] and
+                 (ancestor is None or ancestor['platforms']==desired['platforms']),
+                 'Cloud: платформа предыдущей отправки изменилась.')
+            need(not plan.get('review') and not plan.get('mirrors') and
+                 not plan.get('recovery') and not plan.get('rebound') and
+                 not (set(plan['conflicts'])-{pending_name}) and
+                 all(why in ('служебный файл','сохранение предназначено для другой платформы')
+                     for why in plan['skipped'].values()),
+                 'Cloud: другие местные копии требуют проверки. Ничего не отправлено.')
+            def check_retry():
+                current()
+                need(read(path,home)==data,'Cloud: местный файл изменился.')
+                for p,checksum in plan.get('shadows',{}).values():
+                    need(digest(read(p,home))==checksum,'Cloud: другая местная копия изменилась.')
+                if pending_name in plan.get('cache_replacements',{}):
+                    twin,checksum=plan['cache_replacements'][pending_name]
+                    need((digest(read(twin,home)) if twin.exists() else None)==checksum,
+                         'Cloud: другая местная копия изменилась.')
+                else:
+                    twin=plan.get('cache_checks',{}).get(pending_name)
+                    if twin is not None and twin!=path and twin.exists():
+                        need(read(twin,home)==data,'Cloud: другая местная копия отличается.')
+            check_retry()
+            # If local is already the verified current cloud copy, reconcile
+            # without a write (including a deliberate return to baseline).
+            if ancestor is not None and digest(data)==ancestor['digest'] and list(sig(data))==ancestor['rev']:
+                desired=dict(ancestor,path=str(path))
+                reconciled_without_send=True
+                write=False
+            else:
+                next_entry=entry(path,data,desired['platforms'])
+                if 'shadow' in desired:
+                    next_entry['shadow']=desired['shadow']
+                def persist_intent():
+                    # Preserve a previously committed pending file as the
+                    # common ancestor before publishing a new intent.
+                    if not retry_pending:
+                        files[pending_name]=desired
+                    record['pending']=dict(name=pending_name,entry=next_entry,
+                                           prior=ancestor,created=time.time(),snapshot=expected)
+                    persist()
+                    check_retry()
+                notify('Cloud: исходная версия проверена; отправляем актуальный прогресс…' if changed else
+                       'Cloud: прежняя версия подтверждена; повторяем точную отправку…')
+                upload(client,http,int(app),pending_name,data,next_entry['platforms'],check_retry,
+                       before_put=persist_intent,before_commit=lambda:mark_pending('commit_requested'),
+                       after_commit=lambda:mark_pending('committed'))
+                try:
+                    expected=verify_uploaded(client,http,int(app),pending_name,data,expected,tuple(next_entry['platforms']),guard)
+                except VerifiedTargetOnly:
+                    finish_target(pending_name,next_entry,resume=True)
+                    raise
+                current()
+                desired=next_entry
+        finish_target(pending_name,desired,resume=True)
+        return dict(phase='push' if write or reconciled_without_send else 'verify', equal=0, download=0, upload=0 if reconciled_without_send else 1, skipped=len(plan['skipped']))
     pull = record['pulled_at'] is None
     skipped = plan['skipped']
     need(all(why in ('служебный файл', 'сохранение предназначено для другой платформы') for why in skipped.values()),
@@ -182,20 +358,28 @@ def _run(state, root, home, app, steamid, folder, ufs, client, http, guard, noti
         nonlocal expected
         check()
         notify('Cloud: отправка и проверка записанных байтов…')
+        previous=current().get(n)
+        prior_entry=None
+        if previous is not None:
+            previous_bytes=fetch(http,previous[2],previous[0])
+            prior_entry=entry(paths[n],previous_bytes,previous[1])
+        check()
         def before_put():
             pending_entry=entry(paths[n],data,policies[n])
             shadow=(rebound.get(n) or files.get(n) or {}).get('shadow')
             if shadow is not None:
                 pending_entry['shadow']=shadow
-            record['pending'] = dict(name=n, entry=pending_entry)
+            record['pending'] = dict(name=n, entry=pending_entry, prior=prior_entry, created=time.time(),snapshot=expected)
             persist()
-        upload(client, http, int(app), n, data, policies[n], check, before_put=before_put)
-        expected = verify_uploaded(client, http, int(app), n, data, expected, policies[n], guard)
-        files[n] = record['pending']['entry']
-        local_only.pop(n, None)
-        record['pending'] = None
-        record['pulled_at'] = time.time()
-        persist()
+        upload(client,http,int(app),n,data,policies[n],check,before_put=before_put,
+               before_commit=lambda:mark_pending('commit_requested'),
+               after_commit=lambda:mark_pending('committed'))
+        try:
+            expected=verify_uploaded(client,http,int(app),n,data,expected,tuple(policies[n]),guard)
+        except VerifiedTargetOnly:
+            finish_target(n,record['pending']['entry'],resume=True)
+            raise
+        finish_target(n,record['pending']['entry'],resume=True)
 
     reviews = []
     if cache_confirmation is None:
@@ -224,6 +408,10 @@ def _run(state, root, home, app, steamid, folder, ufs, client, http, guard, noti
         record['rules_hash'] = plan['rules_hash']
         send_one(n, data, check_replacement)
         current()
+        record['pulled_at']=time.time()
+        record.pop('resume_verified',None)
+        verified_cutoffs.clear()
+        persist()
         return dict(phase='replace', equal=0, download=0, upload=1, skipped=len(skipped))
     if conflicts:
         need(cache_confirmation is None, 'Cloud: обнаружен конфликт; выбранный файл не отправлен.')
@@ -401,6 +589,9 @@ def _run(state, root, home, app, steamid, folder, ufs, client, http, guard, noti
                 need(digest(fetch(http, rows[n][2], r)) == old['digest'],
                      'Cloud: облачные байты отличаются от исходной копии. Отправка остановлена.')
             if first_send or n not in local_only or digest(data) != local_only[n]['digest']:
+                if n in verified_cutoffs:
+                    need(played(verified_cutoffs[n]) if callable(played) else bool(played),
+                         'Cloud: после подтверждённой отправки местный файл изменился. Сыграй и закрой игру перед следующей отправкой.')
                 todo[n] = data
     if plan.get('approved_digest'):
         name,checksum=plan['approved_digest']
@@ -423,6 +614,10 @@ def _run(state, root, home, app, steamid, folder, ufs, client, http, guard, noti
     for n, data in todo.items():
         send_one(n, data, check_local_snapshot)
     current()
+    if record.pop('resume_verified',False):
+        record['pulled_at']=time.time()
+        verified_cutoffs.clear()
+        persist()
     if not todo and plan.get('adopted'):
         for n,checksum in plan['adopted'].items():
             files[n]['shadow']=checksum

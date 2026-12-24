@@ -3,6 +3,7 @@ import io, os, uuid, zipfile, zlib
 from dataclasses import dataclass
 from cloud_slot import Stop, need, sig, allowed_url, ReadbackRetry, RETRY_HTTP, rpc, storage_request
 from cloud_discovery import local_rev, MAX_BYTES
+from cloud_netdiag import TransportReadbackRetry, host_marker
 
 @dataclass(frozen=True,repr=False)
 class CloudDownload:
@@ -49,13 +50,13 @@ def fetch(http,url,expected):
     try:
         with http.get(url,headers=headers,timeout=(8,15),allow_redirects=False,stream=True) as resp:
             code=int(resp.status_code)
-            if code in RETRY_HTTP:raise ReadbackRetry('HTTP '+str(code))
-            need(code==200,'HTTP '+str(code))
+            if code in RETRY_HTTP:raise TransportReadbackRetry(url,status=code)
+            need(code==200,'Cloud: HTTPS GET '+host_marker(url)+' — HTTP '+str(code))
             for chunk in resp.iter_content(65536):
                 received.extend(chunk)
                 overhead=65536 if received.startswith(b'PK\x03\x04') else 0
                 need(len(received)<=expected[0]+overhead,'Файл больше ожидаемого')
-    except RequestException as e:raise ReadbackRetry(type(e).__name__) from None
+    except RequestException as e:raise TransportReadbackRetry(url,error=e) from None
     return verified_payload(bytes(received),expected)
 
 def publish(home,p,data,check):

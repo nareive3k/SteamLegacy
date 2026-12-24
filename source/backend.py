@@ -10,7 +10,7 @@ import fcntl
 import shutil
 import subprocess
 import signal
-from features import launch_appid, Pacer
+from features import launch_appid
 from local import (read_json, inventory, branch_rows, choose_executable, macho, version_string, verify, load_entries, safe_path, prepare_links_for_download, restore_links, link_destination, prepare_script_executables)
 from pathlib import Path
 from native_launch import launch_options, select as select_launch, LaunchError, compatibility_profile
@@ -723,12 +723,20 @@ def main():
                     unified_cloud.native_disabled(home,app,steamid,live=True)
                     native_bridge.need(not process_session.snapshot(folder),'Игра ещё работает. Закрой её перед Cloud.')
                 guard()
-                session.request_app_info(app,force=True)
+                from cloud_netdiag import failure_reason
+                try:session.request_app_info(app,force=True)
+                except InterruptedError:raise
+                except (Exception,gevent.Timeout) as e:
+                    raise cloud_slot.Stop('Cloud: Valve AppInfo — '+failure_reason(e)+'.') from None
                 if isinstance(session.app_info,dict):
                     metadata=session.app_info.get(app)
                     cloud_slot.need(isinstance(metadata,dict) and metadata and not metadata.get('_missing_token'),
                                     'Нет полных данных об игре от Valve. Повтори вход и проверку.')
-                if not downloader.account_has_access(app,app):raise native_bridge.Stop('Нет лицензии.')
+                try:access=downloader.account_has_access(app,app)
+                except InterruptedError:raise
+                except (Exception,gevent.Timeout) as e:
+                    raise cloud_slot.Stop('Cloud: Valve список лицензий — '+failure_reason(e)+'.') from None
+                if not access:raise native_bridge.Stop('Нет лицензии.')
                 ufs=downloader.get_steam3_app_section(app,'ufs')
                 if ufs is None:ufs={}
                 cloud_slot.need(isinstance(ufs,dict),'Неверные данные Steam Cloud для игры.')
@@ -766,6 +774,7 @@ def main():
                     'push': ('Cloud: отправлено и проверено {upload}.' if result['upload'] else
                              'Cloud: новых изменений для отправки нет.'),
                     'verify': 'Cloud: предыдущая отправка подтверждена скачиванием. Повторной записи не было.',
+                    'verify_partial': 'Cloud: предыдущий файл подтверждён скачиванием. Другие облачные записи изменились; повторной записи не было.',
                 }
                 message=messages[result['phase']].format(**result)
                 if result.get('first_send'):
@@ -983,7 +992,6 @@ def main():
             config.install_directory=str(target)
             status('Подготовка существующей папки / проверка блоков…',folder=str(target),progress=job.get('progress',0))
             original=downloader.download_steam3
-            pacing_installed=False
             # Recheck at chunk dispatch, progress and phase boundaries. This is observation,
             # not a cross-client transaction; never install this AppID in Steam concurrently.
             last_slot_check=[0.0]
@@ -997,23 +1005,10 @@ def main():
                 return original_chunk(*args,**kwargs)
             downloader.download_steam3_depot_file_chunk=guarded_chunk
             def pinned(infos):
-                nonlocal pacing_installed
                 single_library.check_target(ROOT,Path.home(),app,steamid,target,config_meta,lambda:single_library.write_slot_idle(Path.home(),app,config_meta))
                 pairs=[[int(x.depot_id),int(x.manifest_id)] for x in infos]
                 if not pairs or (depots and pairs!=[list(x) for x in depots]):raise RuntimeError('missing requested depot')
                 if job.get('pairs') and job['pairs']!=pairs:raise RuntimeError('manifest changed')
-                # Optional approximate compressed chunk pacing (not a hard traffic cap).
-                limit=int(os.environ.get('STEAMLEGACY_LIMIT_KIB','0') or '0')
-                if not pacing_installed and 0<limit<=102400 and getattr(downloader,'cdn_pool',None) is not None:
-                    from gevent.lock import Semaphore
-                    client=downloader.cdn_pool.cdn_client; old_chunk=client.download_depot_chunk
-                    pace=Pacer(limit*1024); mutex=Semaphore()
-                    def paced(depot_id,chunk,*args,**kwargs):
-                        with mutex: delay=pace.reserve(int(chunk.cb_compressed))
-                        if delay:gevent.sleep(delay)
-                        return old_chunk(depot_id,chunk,*args,**kwargs)
-                    client.download_depot_chunk=paced
-                    pacing_installed=True
                 job['pairs']=pairs;mark('Не завершена');return original(infos)
             downloader.download_steam3=pinned
             old_progress=ansi.progress

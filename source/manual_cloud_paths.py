@@ -240,8 +240,28 @@ def add_cache(home,binding,cache_masks,directory,folder,masks,shipped,rows,candi
     for n,prior in prior_paths.items():
         p=cache/n
         bound=str(p)==prior
-        if not bound and (before is None or n not in before or not p.exists()):
+        if not bound and (before is None or not p.exists()):
             continue
+        appeared_in_session = False
+        if not bound and n not in before:
+            # Recognize a replica created during the verified game session.
+            # Only the original, unchanged game-side copy may anchor it.
+            if not covered(n) or n not in candidates:
+                continue
+            safe(p,home)
+            created=p.lstat()
+            if not stat.S_ISREG(created.st_mode) or not window[0]<=created.st_mtime<=window[1]:
+                continue
+            prior_entry=prior_entries.get(n,{})
+            remote,platforms,_=candidates[n]
+            if list(remote)!=prior_entry.get('rev') or list(platforms)!=prior_entry.get('platforms'):
+                if actions.get(n,('conflict',))[0]=='equal':
+                    raise Stop('Cloud: облачная копия изменилась во время игры. Ничего не отправлено.')
+                continue
+            native=safe(directory/n,home)
+            appeared_in_session=(prior==str(native) and n in local_names and
+                                 actions.get(n,('conflict',))[0]=='equal' and
+                                 hashlib.sha256(read(native,home)).hexdigest()==prior_entry.get('digest'))
         need(n in candidates and covered(n),'Cloud: не подтверждён путь слота в кэше Steam.')
         old=prior_entries.get(n,{})
         shadow=old.get('shadow')
@@ -293,7 +313,7 @@ def add_cache(home,binding,cache_masks,directory,folder,masks,shipped,rows,candi
         old=prior_entries.get(n,{})
         stable_ancestor=(before is not None and before.get(n)==old.get('digest') and before.get(n)!=hd and
                          list(rev)==old.get('rev') and list(platform)==old.get('platforms'))
-        if not stable_ancestor:
+        if not (stable_ancestor or appeared_in_session):
             # Missing lineage forbids automatic upload, but a known cache slot
             # can be reviewed if the matching game-side file is absent or is
             # still exactly the last verified replica. Never guess which of

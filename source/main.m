@@ -8,6 +8,7 @@
 #import "completion_policy.h"
 #import "resource_panel.h"
 #import "recovery.h"
+#import "backdrop_art.h"
 #import <libproc.h>
 #import <sys/proc_info.h>
 #import <sys/proc.h>
@@ -21,7 +22,35 @@
 static NSColor *SLColor(unsigned rgb) {
     return [NSColor colorWithSRGBRed:((rgb>>16)&255)/255.0 green:((rgb>>8)&255)/255.0 blue:(rgb&255)/255.0 alpha:1];
 }
-static NSColor *SLWindowBackground(void) { return SLColor(0xedeff2); }
+static NSColor *SLWindowBackground(void) { return SLColor(0x151b26); }
+static NSColor *SLText(void){return SLColor(0xf5f7fb);}
+static NSColor *SLSecondaryText(void){return SLColor(0xe4e7ed);}
+static NSColor *SLTint(unsigned rgb,CGFloat alpha){
+    if([NSWorkspace sharedWorkspace].accessibilityDisplayShouldReduceTransparency)alpha=1;
+    return [SLColor(rgb) colorWithAlphaComponent:alpha];
+}
+@interface SLBackdropView : NSView
+@property (nonatomic,strong) NSImage *currentArtwork;
+- (void)setArtwork:(NSImage *)image;
+@end
+@implementation SLBackdropView
+- (instancetype)initWithFrame:(NSRect)frame {
+    self=[super initWithFrame:frame];
+    if(self){
+        self.wantsLayer=YES;self.layer.masksToBounds=YES;self.layer.backgroundColor=SLWindowBackground().CGColor;
+        self.layer.contentsGravity=kCAGravityResizeAspectFill;self.layer.contentsScale=1;
+        self.layer.minificationFilter=kCAFilterLinear;self.layer.magnificationFilter=kCAFilterLinear;
+        self.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[self setAccessibilityHidden:YES];
+    }
+    return self;
+}
+- (NSView *)hitTest:(NSPoint)point{(void)point;return nil;}
+- (void)setArtwork:(NSImage *)image {
+    if(self.currentArtwork==image)return;self.currentArtwork=image;
+    CGImageRef cg=image?[image CGImageForProposedRect:NULL context:nil hints:nil]:NULL;
+    [CATransaction begin];[CATransaction setDisableActions:YES];self.layer.contents=cg?(__bridge id)cg:nil;[CATransaction commit];
+}
+@end
 static void SLLibraryCorners(NSView *view, CGFloat radius, BOOL clip) {
     view.wantsLayer=YES;
     view.layer.cornerRadius=radius;
@@ -49,8 +78,8 @@ static void SLSoftShadow(NSView *view, NSRect outline, CGFloat corner, BOOL pane
 static NSRect SLLibraryControlRect(NSView *view) { return NSInsetRect(view.bounds,2,3); }
 static void SLDrawLibraryControlPlate(NSView *view, BOOL pressed) {
     NSBezierPath *path=[NSBezierPath bezierPathWithRoundedRect:SLLibraryControlRect(view) xRadius:8 yRadius:8];
-    [SLColor(pressed?0xe9ebef:0xffffff) setFill];[path fill];
-    [SLColor(0xc8ced7) setStroke];[path setLineWidth:1];[path stroke];
+    [SLTint(pressed?0x5c5758:0x3c393d,pressed?0.34:0.22) setFill];[path fill];
+    [SLTint(0xb7b8bf,0.27) setStroke];[path setLineWidth:1];[path stroke];
 }
 
 // A plain AppKit text editor inside the shared search/filter shape. Draw a
@@ -68,7 +97,8 @@ static void SLDrawLibraryControlPlate(NSView *view, BOOL pressed) {
         _field.bezeled=NO;_field.bordered=NO;_field.drawsBackground=NO;
         _field.font=[NSFont systemFontOfSize:13];_field.focusRingType=NSFocusRingTypeNone;
         _field.cell.usesSingleLineMode=YES;
-        _field.placeholderString=@"Поиск по названию или AppID";
+        _field.textColor=SLText();
+        _field.placeholderAttributedString=[[NSAttributedString alloc] initWithString:@"Поиск по названию или AppID" attributes:@{NSForegroundColorAttributeName:SLSecondaryText()}];
         _field.accessibilityLabel=@"Поиск игр";
         [self addSubview:_field];
         _clearButton=[[NSButton alloc] initWithFrame:NSZeroRect];
@@ -98,10 +128,10 @@ static void SLDrawLibraryControlPlate(NSView *view, BOOL pressed) {
     [lens moveToPoint:NSMakePoint(x+7,cy-2)];
     [lens lineToPoint:NSMakePoint(x+11,cy-6)];
     [lens setLineWidth:1.2];[lens setLineCapStyle:NSRoundLineCapStyle];
-    [SLColor(0x616d7c) setStroke];[lens stroke];
+    [SLSecondaryText() setStroke];[lens stroke];
     if(self.field.currentEditor){
         NSBezierPath *focus=[NSBezierPath bezierPathWithRoundedRect:rect xRadius:8 yRadius:8];
-        [SLColor(0x537db5) setStroke];[focus setLineWidth:1.5];[focus stroke];
+        [SLColor(0x9fc8ff) setStroke];[focus setLineWidth:1.5];[focus stroke];
     }
 }
 @end
@@ -124,7 +154,16 @@ static void SLDrawLibraryControlPlate(NSView *view, BOOL pressed) {
     CGFloat scale=MIN(NSWidth(b)/size.width,NSHeight(b)/size.height);
     CGFloat w=size.width*scale,h=size.height*scale;
     // Use the fitted image, not the transparent margins of its image view.
-    SLSoftShadow(self,NSMakeRect(NSMidX(b)-w/2,NSMidY(b)-h/2,w,h),1,NO);
+    SLSoftShadow(self,NSMakeRect(NSMidX(b)-w/2,NSMidY(b)-h/2,w,h),10,NO);
+}
+- (void)drawRect:(NSRect)dirty {
+    NSSize size=self.image.size;NSRect b=self.bounds;
+    if(self.image&&size.width>0&&size.height>0){
+        CGFloat scale=MIN(NSWidth(b)/size.width,NSHeight(b)/size.height),w=size.width*scale,h=size.height*scale;
+        [NSGraphicsContext saveGraphicsState];
+        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(NSMidX(b)-w/2,NSMidY(b)-h/2,w,h) xRadius:10 yRadius:10] addClip];
+        [super drawRect:dirty];[NSGraphicsContext restoreGraphicsState];
+    }else [super drawRect:dirty];
 }
 @end
 
@@ -150,8 +189,8 @@ static const CGFloat SLLibraryArtLeading = 13;
 @end
 @implementation SLColumnTitleButton
 - (void)drawRect:(NSRect)dirty {
-    NSDictionary *attrs=@{NSFontAttributeName:[NSFont boldSystemFontOfSize:12],
-                          NSForegroundColorAttributeName:SLColor(0x465364)};
+    NSDictionary *attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:12 weight:NSFontWeightMedium],
+                          NSForegroundColorAttributeName:SLSecondaryText()};
     NSRect rect=self.bounds;
     NSSize size=[self.title sizeWithAttributes:attrs];
     CGFloat x=self.tag==0?NSMinX(rect)+SLLibraryArtLeading:NSMidX(rect)-size.width/2;
@@ -182,7 +221,7 @@ static const CGFloat SLLibraryArtLeading = 13;
 @end
 @implementation SLLibraryRow
 - (BOOL)isOpaque { return NO; }
-- (NSBackgroundStyle)interiorBackgroundStyle { return NSBackgroundStyleLight; }
+- (NSBackgroundStyle)interiorBackgroundStyle { return NSBackgroundStyleDark; }
 - (void)drawTile:(NSColor *)colour {
     NSRect tile=NSInsetRect(self.bounds,4,3);
     NSBezierPath *path=[NSBezierPath bezierPathWithRoundedRect:tile xRadius:8 yRadius:8];
@@ -196,11 +235,11 @@ static const CGFloat SLLibraryArtLeading = 13;
 }
 - (void)drawBackgroundInRect:(NSRect)dirty {
     if(self.isSelected&&self.selectionHighlightStyle!=NSTableViewSelectionHighlightStyleNone)return;
-    [self drawTile:SLColor(0xe2e5e9)];
+    [self drawTile:SLTint(0x303036,0.17)];
 }
 - (void)drawSelectionInRect:(NSRect)dirty {
     if(self.selectionHighlightStyle==NSTableViewSelectionHighlightStyleNone)return;
-    [self drawTile:SLColor(0xf0ded0)];
+    [self drawTile:SLTint(0x82563b,0.32)];
 }
 @end
 
@@ -210,9 +249,9 @@ static const CGFloat SLLibraryArtLeading = 13;
 - (void)drawRect:(NSRect)dirty {
     NSRect rect=NSInsetRect(self.bounds,3,3);
     NSBezierPath *path=[NSBezierPath bezierPathWithRoundedRect:rect xRadius:9 yRadius:9];
-    [SLColor(!self.enabled?0xe5e8ed:self.cell.isHighlighted?0xf48136:0xff9a51) setFill];[path fill];
+    [SLColor(!self.enabled?0x454246:self.cell.isHighlighted?0xf88e40:0xffa052) setFill];[path fill];
     NSDictionary *attrs=@{NSFontAttributeName:self.font?:[NSFont boldSystemFontOfSize:15],
-                          NSForegroundColorAttributeName:SLColor(self.enabled?0x321907:0x555e6d)};
+                          NSForegroundColorAttributeName:SLColor(self.enabled?0x321907:0xe1e1e4)};
     NSSize size=[self.title sizeWithAttributes:attrs];
     [self.title drawAtPoint:NSMakePoint(NSMidX(rect)-size.width/2,NSMidY(rect)-size.height/2) withAttributes:attrs];
 }
@@ -220,6 +259,21 @@ static const CGFloat SLLibraryArtLeading = 13;
 - (void)drawFocusRingMask {
     [[NSBezierPath bezierPathWithRoundedRect:self.focusRingMaskBounds xRadius:9 yRadius:9] fill];
 }
+@end
+
+@interface SLSecondaryButton : NSButton
+@end
+@implementation SLSecondaryButton
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;NSRect rect=SLLibraryControlRect(self);
+    SLDrawLibraryControlPlate(self,self.cell.isHighlighted);
+    NSDictionary *attrs=@{NSFontAttributeName:self.font?:[NSFont systemFontOfSize:13],
+                          NSForegroundColorAttributeName:self.enabled?SLText():SLSecondaryText()};
+    NSSize size=[self.title sizeWithAttributes:attrs];
+    [self.title drawAtPoint:NSMakePoint(NSMidX(rect)-size.width/2,NSMidY(rect)-size.height/2) withAttributes:attrs];
+}
+- (NSRect)focusRingMaskBounds{return SLLibraryControlRect(self);}
+- (void)drawFocusRingMask {[[NSBezierPath bezierPathWithRoundedRect:self.focusRingMaskBounds xRadius:8 yRadius:8] fill];}
 @end
 
 // Keep AppKit's popup and keyboard handling, but center its visible title.
@@ -231,7 +285,7 @@ static const CGFloat SLLibraryArtLeading = 13;
     SLDrawLibraryControlPlate(self,self.cell.isHighlighted);
     NSString *title=self.titleOfSelectedItem?:@"";
     NSDictionary *attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:13],
-                          NSForegroundColorAttributeName:SLColor(self.enabled?0x202329:0x606a76)};
+                          NSForegroundColorAttributeName:self.enabled?SLText():SLSecondaryText()};
     NSSize size=[title sizeWithAttributes:attrs];
     [title drawAtPoint:NSMakePoint(NSMidX(rect)-size.width/2,NSMidY(rect)-size.height/2) withAttributes:attrs];
 }
@@ -241,12 +295,39 @@ static const CGFloat SLLibraryArtLeading = 13;
 }
 @end
 
+// Non-opaque painted glass: it does not sample the backdrop or create a blur.
+@interface SLGlassPanel : NSView
+@property(nonatomic,strong) NSColor *fillColor;
+@property(nonatomic) CGFloat radius;
+@end
+@implementation SLGlassPanel
+- (BOOL)isOpaque{return NO;}
+- (instancetype)initWithFrame:(NSRect)frame {
+    self=[super initWithFrame:frame];
+    if(self){self.wantsLayer=YES;self.layer.opaque=NO;self.layer.backgroundColor=[NSColor clearColor].CGColor;}
+    return self;
+}
+- (NSView *)hitTest:(NSPoint)point{(void)point;return nil;}
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;NSRect bounds=self.radius>0?NSInsetRect(self.bounds,.5,.5):self.bounds;
+    NSBezierPath *path=[NSBezierPath bezierPathWithRoundedRect:bounds xRadius:self.radius yRadius:self.radius];
+    [self.fillColor setFill];[path fill];
+    if(self.radius>0){[SLTint(0xc5c5ca,.19) setStroke];path.lineWidth=1;[path stroke];}
+}
+@end
+
 @interface SLPageView : NSView
 @property (nonatomic) BOOL mouseBlocked;
 @property (nonatomic) NSPoint openingClick;
 @property (nonatomic) NSTimeInterval repeatGuardUntil;
 @end
 @implementation SLPageView
+- (BOOL)isOpaque{return NO;}
+- (instancetype)initWithFrame:(NSRect)frame {
+    self=[super initWithFrame:frame];
+    if(self){self.wantsLayer=YES;self.layer.opaque=NO;self.layer.backgroundColor=[NSColor clearColor].CGColor;}
+    return self;
+}
 - (NSView *)hitTest:(NSPoint)point {
     if(self.mouseBlocked)return nil;
     NSEvent *event=NSApp.currentEvent;
@@ -301,7 +382,13 @@ static const CGFloat SLLibraryArtLeading = 13;
 @property (nonatomic, strong) NSPopUpButton *installPicker, *versionPicker;
 @property (nonatomic, strong) NSImageView *cover;
 @property (nonatomic, strong) NSString *operation, *pausedFolder, *manualFolder;
-@property (nonatomic, strong) NSMutableDictionary *covers;
+@property (nonatomic,strong) NSCache *covers,*backdrops;
+@property (nonatomic,strong) SLBackdropView *backdropView;
+@property (nonatomic,strong) NSOperationQueue *artQueue;
+@property (nonatomic,strong) NSMutableSet *artFailed;
+@property (nonatomic,copy) NSString *artworkApp;
+@property (nonatomic) NSUInteger artworkGeneration;
+@property (nonatomic) BOOL artworkPending;
 @property (nonatomic, strong) NSMutableDictionary *gameLogs;
 @property (nonatomic, strong) NSMutableDictionary *gameHandles;
 @property (nonatomic, strong) NSMutableDictionary *chosenFiles;
@@ -329,6 +416,9 @@ static const CGFloat SLLibraryArtLeading = 13;
 @property (nonatomic,strong) NSString *requirementsApp;
 @property (nonatomic,strong) NSMutableDictionary *requirementsCache;
 @property (nonatomic,strong) NSTask *requirementsTask;
+@property (nonatomic,strong) NSTask *parallelProbeTask;
+@property (nonatomic,strong) NSDictionary *parallelProbeResult;
+@property (nonatomic,strong) NSString *parallelProbeKey;
 @property (nonatomic,strong) NSDictionary *transferIdentity;
 @property (nonatomic,strong) NSPopUpButton *libraryFilter;
 @property (nonatomic,strong) NSMutableDictionary *hiddenGames;
@@ -409,6 +499,8 @@ static const CGFloat SLLibraryArtLeading = 13;
 - (void)schedulePreview;
 - (void)showCompatibility;
 - (void)requestRequirements:(NSString *)app;
+- (void)startParallelProbe;
+- (void)parallelPlay:(NSString *)app;
 - (void)renderRequirements;
 - (void)checkCompatibilityAgain:(id)sender;
 - (void)rememberVersion;
@@ -423,18 +515,18 @@ static const CGFloat SLLibraryArtLeading = 13;
 @end
 @implementation Controller
 - (NSTextField *)label:(NSString *)s frame:(NSRect)r size:(CGFloat)size bold:(BOOL)b {
-    NSTextField *f=[[NSTextField alloc] initWithFrame:r]; f.stringValue=s; f.editable=NO; f.selectable=NO; f.bezeled=NO; f.drawsBackground=NO; f.font=b?[NSFont boldSystemFontOfSize:size]:[NSFont systemFontOfSize:size]; [(self.uiParent?:self.window.contentView) addSubview:f]; return f;
+    NSTextField *f=[[NSTextField alloc] initWithFrame:r]; f.stringValue=s; f.editable=NO; f.selectable=NO; f.bezeled=NO; f.drawsBackground=NO; f.textColor=SLText(); f.font=b?[NSFont boldSystemFontOfSize:size]:[NSFont systemFontOfSize:size]; [(self.uiParent?:self.window.contentView) addSubview:f]; return f;
 }
 - (NSTextField *)field:(NSString *)s frame:(NSRect)r {
     NSTextField *f=[[NSTextField alloc] initWithFrame:r]; f.stringValue=s; [(self.uiParent?:self.window.contentView) addSubview:f]; return f;
 }
 - (NSButton *)button:(NSString *)s frame:(NSRect)r action:(SEL)a {
-    NSButton *b=[[NSButton alloc] initWithFrame:r]; b.title=s; b.bezelStyle=NSBezelStyleRounded; b.target=self; b.action=a; [(self.uiParent?:self.window.contentView) addSubview:b];
+    NSButton *b=[[SLSecondaryButton alloc] initWithFrame:r]; b.title=s; b.bezelStyle=NSBezelStyleRounded; b.target=self; b.action=a; [(self.uiParent?:self.window.contentView) addSubview:b];
     SLSoftShadow(b,NSInsetRect(b.bounds,4,MAX(3,(NSHeight(b.bounds)-22)/2)),7,NO);return b;
 }
 - (NSBox *)whitePanel:(NSRect)rect {
     NSBox *box=[[NSBox alloc] initWithFrame:rect];box.boxType=NSBoxCustom;
-    box.borderWidth=1;box.cornerRadius=16;box.borderColor=SLColor(0xd7dce3);box.fillColor=SLColor(0xffffff);
+    box.borderWidth=1;box.cornerRadius=16;box.borderColor=SLTint(0x778497,0.65);box.fillColor=SLTint(0x252c37,0.88);
     [(self.uiParent?:self.window.contentView) addSubview:box];
     SLSoftShadow(box,box.bounds,16,YES);return box;
 }
@@ -445,11 +537,10 @@ static const CGFloat SLLibraryArtLeading = 13;
     SLSoftShadow(b,NSInsetRect(b.bounds,3,3),9,NO);return b;
 }
 - (void)surface:(NSRect)rect color:(NSColor *)color radius:(CGFloat)radius {
-    NSBox *box=[[NSBox alloc] initWithFrame:rect];box.boxType=NSBoxCustom;
-    box.borderWidth=0;box.cornerRadius=radius;box.fillColor=color;
-    [self.uiParent addSubview:box];
-    if(radius>0)SLSoftShadow(box,box.bounds,radius,YES);
+    SLGlassPanel *panel=[[SLGlassPanel alloc] initWithFrame:rect];panel.radius=radius;panel.fillColor=color;
+    [self.uiParent addSubview:panel];
 }
+
 - (CAAnimationGroup *)pageMotion:(BOOL)entering offset:(CGFloat)offset duration:(CFTimeInterval)duration {
     CABasicAnimation *fade=[CABasicAnimation animationWithKeyPath:@"opacity"];
     fade.fromValue=entering?@0.12:@1;
@@ -799,7 +890,7 @@ static const CGFloat SLLibraryArtLeading = 13;
     self.libraryEmpty.stringValue=q.length?@"Ничего не найдено. Попробуй другое название.":self.allGames.count?@"В этом списке пока нет игр. Выбери другой фильтр.":@"Библиотека пуста. Войди в Steam или обнови список игр.";
     if(selected>=0)[self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)selected] byExtendingSelection:NO];else [self.table deselectAll:nil];
     if(sender&&selected>=0)[self.table scrollRowToVisible:selected];
-    self.reloadingLibrary=NO;[self updateAction];
+    self.reloadingLibrary=NO;[self updateAction];[self showCover];
 }
 - (void)tableView:(NSTableView *)tableView sortDescriptorsDidChange:(NSArray<NSSortDescriptor *> *)oldDescriptors {
     [self filter:nil];
@@ -821,16 +912,68 @@ static const CGFloat SLLibraryArtLeading = 13;
     [self updateAction];[self showPlayStats];
 }
 - (NSDictionary *)selectedInstall { return self.installPicker.selectedItem.representedObject; }
+- (NSString *)visibleArtworkApp {
+    NSInteger row=self.table.selectedRow;
+    if(row>=0&&row<self.games.count)return self.games[(NSUInteger)row][@"appid"];
+    return self.games.firstObject[@"appid"];
+}
+- (void)prepareArtwork:(NSData *)data cached:(NSImage *)existing app:(NSString *)app generation:(NSUInteger)gen {
+    CGImageRef cached=existing?[existing CGImageForProposedRect:NULL context:nil hints:nil]:NULL;
+    id retainedCG=cached?(__bridge id)cached:nil; // Retained by the operation, including cancellation.
+    NSBlockOperation *op=[NSBlockOperation new];__weak NSBlockOperation *weakOp=op;
+    __weak Controller *weakSelf=self;
+    [op addExecutionBlock:^{
+        @autoreleasepool {
+            if(weakOp.cancelled)return;
+            NSImage *sharp=existing?:SLSharpHeader(data);
+            CGImageRef cg=retainedCG?(__bridge CGImageRef)retainedCG:(sharp?[sharp CGImageForProposedRect:NULL context:nil hints:nil]:NULL);
+            NSImage *blur=weakOp.cancelled?nil:SLBlurredImage(cg);
+            if(weakOp.cancelled)return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                Controller *c=weakSelf;
+                if(!c||c.artworkGeneration!=gen||![c.artworkApp isEqual:app])return;
+                c.artworkPending=NO;c.coverTask=nil;
+                if(sharp)[c.covers setObject:sharp forKey:app cost:(NSUInteger)(sharp.size.width*sharp.size.height*4)];
+                if(blur)[c.backdrops setObject:blur forKey:app cost:SL_BACKDROP_WIDTH*SL_BACKDROP_HEIGHT*4];
+                if(!sharp||!blur){if(c.artFailed.count>=64)[c.artFailed removeAllObjects];[c.artFailed addObject:app];}
+                [c showCover];
+            });
+        }
+    }];
+    [self.artQueue addOperation:op];
+}
 - (void)showCover {
-    [self.coverTask cancel];self.cover.image=nil;NSString *app=self.appID.stringValue;
-    self.coverPlaceholder.hidden=NO;self.coverPlaceholder.stringValue=app.length?@"Обложка Steam":@"Обложка появится после выбора игры";
-    if([app rangeOfString:@"^[0-9]+$" options:NSRegularExpressionSearch].location==NSNotFound)return;
-    if(self.covers[app]){self.cover.image=self.covers[app];self.coverPlaceholder.hidden=YES;return;}
+    if(!self.backdropView)return;
+    NSString *app=[self visibleArtworkApp];
+    if(![app isKindOfClass:[NSString class]]||[app rangeOfString:@"^[1-9][0-9]{0,9}$" options:NSRegularExpressionSearch].location==NSNotFound||app.longLongValue>4294967295LL)app=nil;
+    BOOL changed=!(self.artworkApp==app||[self.artworkApp isEqual:app]);
+    if(changed){
+        self.artworkGeneration++;[self.coverTask cancel];self.coverTask=nil;[self.artQueue cancelAllOperations];
+        self.artworkPending=NO;self.artworkApp=app;
+        [self.backdropView setArtwork:app?[self.backdrops objectForKey:app]:nil];
+    }
+    NSImage *sharp=app?[self.covers objectForKey:app]:nil;
+    NSImage *blur=app?[self.backdrops objectForKey:app]:nil;
+    BOOL selected=self.table.selectedRow>=0&&self.table.selectedRow<self.games.count&&[app isEqual:self.appID.stringValue];
+    self.coverPlaceholder.stringValue=selected?@"Обложка Steam":@"Обложка появится после выбора игры";
+    NSImage *shown=selected?sharp:nil;
+    if(self.cover.image!=shown)self.cover.image=shown;
+    self.coverPlaceholder.hidden=shown!=nil;
+    if(blur)[self.backdropView setArtwork:blur];
+    if(!app||self.artworkPending||[self.artFailed containsObject:app]||(sharp&&blur))return;
+    if(!selected&&blur)return; // A cached backdrop needs no second header download.
+    self.artworkPending=YES;NSUInteger gen=self.artworkGeneration;
+    if(sharp){[self prepareArtwork:nil cached:sharp app:app generation:gen];return;}
     NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://cdn.cloudflare.steamstatic.com/steam/apps/%@/header.jpg",app]];
     __weak Controller *weakSelf=self;
     self.coverTask=[[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
-        if(error||!data||data.length>2*1024*1024)return; NSImage *im=[[NSImage alloc] initWithData:data];if(!im)return;
-        dispatch_async(dispatch_get_main_queue(),^{Controller *c=weakSelf;if(!c)return;if(c.covers.count>=30)[c.covers removeAllObjects];c.covers[app]=im;if([c.appID.stringValue isEqualToString:app]){c.cover.image=im;c.coverPlaceholder.hidden=YES;}});
+        dispatch_async(dispatch_get_main_queue(),^{
+            Controller *c=weakSelf;if(!c||c.artworkGeneration!=gen||![c.artworkApp isEqual:app])return;
+            if(error||!data.length||data.length>2*1024*1024||![response isKindOfClass:[NSHTTPURLResponse class]]||[(NSHTTPURLResponse *)response statusCode]!=200){
+                c.coverTask=nil;c.artworkPending=NO;if(c.artFailed.count>=64)[c.artFailed removeAllObjects];[c.artFailed addObject:app];return;
+            }
+            [c prepareArtwork:data cached:nil app:app generation:gen];
+        });
     }];[self.coverTask resume];
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
@@ -843,14 +986,14 @@ static const CGFloat SLLibraryArtLeading = 13;
     self.preferredVersions=[[defaults dictionaryForKey:@"SL4Versions"] mutableCopy]?:[NSMutableDictionary dictionary];
     self.registeredApps=[NSMutableSet set];self.automaticVersion=YES;self.previewHistory=[[defaults dictionaryForKey:@"SL42Previews"] mutableCopy]?:[NSMutableDictionary dictionary];self.sessions=[NSMutableDictionary dictionary];self.downloadQueue=[[defaults arrayForKey:@"SL4Queue"] mutableCopy]?:[NSMutableArray array];
     self.thumbs=[NSCache new];self.thumbs.countLimit=120;self.thumbs.totalCostLimit=8*1024*1024;self.thumbPending=[NSMutableSet set];self.thumbFailed=[NSMutableSet set];self.hiddenGames=[[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"HiddenGames"] mutableCopy]?:[NSMutableDictionary dictionary];
-    self.runningGames=[NSMutableArray array];self.recoveryRecords=[NSMutableDictionary dictionary];self.recoveredGames=[NSMutableDictionary dictionary];self.gameLogs=[NSMutableDictionary dictionary];self.gameHandles=[NSMutableDictionary dictionary];self.chosenFiles=[[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"ChosenExecutables"] mutableCopy]?:[NSMutableDictionary dictionary];self.covers=[NSMutableDictionary dictionary];
+    self.runningGames=[NSMutableArray array];self.recoveryRecords=[NSMutableDictionary dictionary];self.recoveredGames=[NSMutableDictionary dictionary];self.gameLogs=[NSMutableDictionary dictionary];self.gameHandles=[NSMutableDictionary dictionary];self.chosenFiles=[[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"ChosenExecutables"] mutableCopy]?:[NSMutableDictionary dictionary];self.covers=[NSCache new];self.covers.countLimit=12;self.covers.totalCostLimit=6*1024*1024;self.backdrops=[NSCache new];self.backdrops.countLimit=2;self.backdrops.totalCostLimit=6*1024*1024;self.artFailed=[NSMutableSet new];self.artQueue=[NSOperationQueue new];self.artQueue.maxConcurrentOperationCount=1;self.artQueue.qualityOfService=NSQualityOfServiceUtility;
     NSMenu *bar=[NSMenu new]; NSMenuItem *top=[NSMenuItem new]; [bar addItem:top]; NSMenu *menu=[[NSMenu alloc] initWithTitle:@"SteamLegacy"]; [top setSubmenu:menu];
     NSMenuItem *group0=[[NSMenuItem alloc] initWithTitle:@"Игры" action:nil keyEquivalent:@""]; [menu addItem:group0]; NSMenu *sub0=[[NSMenu alloc] initWithTitle:@"Игры"]; [group0 setSubmenu:sub0];
     for(NSArray *pair in @[@[@"Обновить библиотеку",@"refresh:"],@[@"Совместимость и требования…",@"compatInfo:"],@[@"Повторить анализ сборки",@"checkCompatibilityAgain:"],@[@"Выбор версии…",@"chooseVersion:"],@[@"В избранное / убрать",@"favorite:"],@[@"Папка игры",@"openGames:"],@[@"Достижения",@"achievementRead:"],@[@"Синхронизировать сохранения…",@"cloudSyncMenu:"],@[@"Облачное хранилище Valve",@"cloudWeb:"]]){NSMenuItem *item=[[NSMenuItem alloc] initWithTitle:pair[0] action:NSSelectorFromString(pair[1]) keyEquivalent:@""];item.target=self;[sub0 addItem:item];}
     NSMenuItem *group1=[[NSMenuItem alloc] initWithTitle:@"Steam" action:nil keyEquivalent:@""]; [menu addItem:group1]; NSMenu *sub1=[[NSMenu alloc] initWithTitle:@"Steam"]; [group1 setSubmenu:sub1];
     for(NSArray *pair in @[@[@"Открыть Steam",@"showOfficialSteam:"],@[@"Войти по QR-коду",@"login:"],@[@"Выйти из аккаунта SteamLegacy",@"logout:"],@[@"Настроить Steam…",@"setupProfile:"],@[@"Steam: состояние и запуск…",@"runtimeStatus:"],@[@"Steam: ресурсы…",@"showResources:"],@[@"Компактный режим…",@"smallModeSettings:"],@[@"Настройки фонового запуска…",@"runtimeSettings:"]]){NSMenuItem *item=[[NSMenuItem alloc] initWithTitle:pair[0] action:NSSelectorFromString(pair[1]) keyEquivalent:@""];item.target=self;[sub1 addItem:item];}
     NSMenuItem *group2=[[NSMenuItem alloc] initWithTitle:@"Менеджер загрузок" action:nil keyEquivalent:@""]; [menu addItem:group2]; NSMenu *sub2=[[NSMenu alloc] initWithTitle:@"Менеджер загрузок"]; [group2 setSubmenu:sub2];
-    for(NSArray *pair in @[@[@"Открыть менеджер загрузок",@"queueDialog:"],@[@"Добавить в очередь",@"enqueue:"],@[@"Пауза текущей загрузки",@"cancel:"],@[@"Ограничение скорости…",@"speedLimit:"],@[@"Загрузка во время игры…",@"gameDownloadSettings:"]]){NSMenuItem *item=[[NSMenuItem alloc] initWithTitle:pair[0] action:NSSelectorFromString(pair[1]) keyEquivalent:@""];item.target=self;[sub2 addItem:item];}
+    for(NSArray *pair in @[@[@"Открыть менеджер загрузок",@"queueDialog:"],@[@"Добавить в очередь",@"enqueue:"],@[@"Пауза текущей загрузки",@"cancel:"]]){NSMenuItem *item=[[NSMenuItem alloc] initWithTitle:pair[0] action:NSSelectorFromString(pair[1]) keyEquivalent:@""];item.target=self;[sub2 addItem:item];}
     NSMenuItem *group3=[[NSMenuItem alloc] initWithTitle:@"Расширенные" action:nil keyEquivalent:@""]; [menu addItem:group3]; NSMenu *sub3=[[NSMenu alloc] initWithTitle:@"Расширенные"]; [group3 setSubmenu:sub3];
     for(NSArray *pair in @[@[@"Обновить локальные установки",@"scan:"],@[@"Журнал игры",@"openLog:"],@[@"Размер списка",@"toggleCompact:"],@[@"Расширенные настройки игры…",@"advanced:"],@[@"Выбрать локальную копию…",@"chooseInstall:"],@[@"Обновить игровое время Steam",@"refreshPlaytime:"],@[@"Steam: совместимость и профиль…",@"showOnboarding:"],@[@"Steam: мастер настройки…",@"showSetupWizard:"],@[@"Восстановление состояния…",@"recoveryStatus:"],@[@"Последняя диагностика скорости",@"showTimings:"],@[@"Достижения в Steam",@"achievementWeb:"],@[@"Защитить сессию в Keychain",@"keychainEnable:"],@[@"Диагностика запуска",@"check:"]]){NSMenuItem *item=[[NSMenuItem alloc] initWithTitle:pair[0] action:NSSelectorFromString(pair[1]) keyEquivalent:@""];item.target=self;[sub3 addItem:item];}
     [menu addItem:[NSMenuItem separatorItem]]; [menu addItemWithTitle:@"Выйти из SteamLegacy" action:@selector(terminate:) keyEquivalent:@"q"]; [NSApp setMainMenu:bar];
@@ -863,7 +1006,8 @@ static const CGFloat SLLibraryArtLeading = 13;
     self.window.title=@"SteamLegacy";self.window.delegate=self;[self.window center];
     self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];
     self.window.backgroundColor=SLWindowBackground();
-    NSView *content=self.window.contentView;
+    NSView *content=self.window.contentView;content.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    self.backdropView=[[SLBackdropView alloc] initWithFrame:content.bounds];[content addSubview:self.backdropView];
     self.welcomePage=[[SLPageView alloc] initWithFrame:content.bounds];[content addSubview:self.welcomePage];
     self.libraryPage=[[SLPageView alloc] initWithFrame:content.bounds];[content addSubview:self.libraryPage];
     self.gamePage=[[SLPageView alloc] initWithFrame:NSMakeRect(550,0,550,650)];[content addSubview:self.gamePage];
@@ -873,7 +1017,7 @@ static const CGFloat SLLibraryArtLeading = 13;
     [self whitePanel:NSMakeRect(273,115,554,482)];
     NSTextField *welcome=[self label:@"Добро пожаловать" frame:NSMakeRect(297,511,506,46) size:30 bold:YES];welcome.alignment=NSTextAlignmentCenter;
     NSTextField *instruction=[self label:@"Подтверди вход в приложении Steam на телефоне" frame:NSMakeRect(297,467,506,29) size:15 bold:NO];
-    instruction.alignment=NSTextAlignmentCenter;instruction.textColor=[NSColor secondaryLabelColor];
+    instruction.alignment=NSTextAlignmentCenter;instruction.textColor=SLSecondaryText();
     self.qr=[[NSImageView alloc] initWithFrame:NSMakeRect(450,242,200,200)];self.qr.accessibilityLabel=@"QR-код для входа в Steam";self.qr.hidden=YES;self.qr.imageScaling=NSImageScaleProportionallyUpOrDown;[self.welcomePage addSubview:self.qr];
     self.qrPlaceholder=[self label:@"Запрашиваем QR-код…" frame:NSMakeRect(380,334,340,26) size:14 bold:NO];
     self.qrPlaceholder.alignment=NSTextAlignmentCenter;
@@ -881,12 +1025,12 @@ static const CGFloat SLLibraryArtLeading = 13;
 
     self.uiParent=self.libraryPage;
     // One workspace surface behind both panes; the light card stays readable.
-    [self surface:NSMakeRect(0,55,1100,595) color:SLWindowBackground() radius:0];
-    self.libraryTitle=[self label:@"Библиотека" frame:NSMakeRect(24,590,1052,42) size:29 bold:YES];self.libraryTitle.accessibilityLabel=@"Библиотека игр";self.libraryTitle.textColor=SLColor(0x202329);self.libraryTitle.alignment=NSTextAlignmentCenter;
+    // The single cached backdrop remains visible behind both panes.
+    self.libraryTitle=[self label:@"Библиотека" frame:NSMakeRect(24,590,1052,42) size:29 bold:YES];self.libraryTitle.accessibilityLabel=@"Библиотека игр";self.libraryTitle.textColor=SLText();self.libraryTitle.font=[NSFont systemFontOfSize:29 weight:NSFontWeightSemibold];self.libraryTitle.alignment=NSTextAlignmentCenter;
     self.libraryCount=[self label:@"" frame:NSMakeRect(690,558,110,19) size:12 bold:NO];
-    self.libraryCount.alignment=NSTextAlignmentCenter;self.libraryCount.textColor=SLColor(0x515d6a);self.libraryCount.toolTip=@"Показано игр / всего в библиотеке";
+    self.libraryCount.alignment=NSTextAlignmentCenter;self.libraryCount.textColor=SLSecondaryText();self.libraryCount.toolTip=@"Показано игр / всего в библиотеке";
     self.accountLabel=[self label:@"" frame:NSMakeRect(24,558,630,19) size:12 bold:NO];
-    self.accountLabel.textColor=SLColor(0x515d6a);self.accountLabel.lineBreakMode=NSLineBreakByTruncatingTail;
+    self.accountLabel.textColor=SLSecondaryText();self.accountLabel.lineBreakMode=NSLineBreakByTruncatingTail;
     self.searchSurface=[[SLLibrarySearchBox alloc] initWithFrame:NSMakeRect(704,516,372,31)];
     [self.libraryPage addSubview:self.searchSurface];self.search=self.searchSurface.field;
     self.search.delegate=self;self.search.target=self;self.search.action=@selector(filter:);
@@ -915,19 +1059,19 @@ static const CGFloat SLLibraryArtLeading = 13;
     }
     self.libraryHeadings=headings;
     self.libraryEmpty=[self label:@"" frame:NSMakeRect(75,274,950,44) size:14 bold:NO];
-    self.libraryEmpty.alignment=NSTextAlignmentCenter;self.libraryEmpty.maximumNumberOfLines=2;self.libraryEmpty.lineBreakMode=NSLineBreakByWordWrapping;self.libraryEmpty.textColor=[NSColor secondaryLabelColor];
+    self.libraryEmpty.alignment=NSTextAlignmentCenter;self.libraryEmpty.maximumNumberOfLines=2;self.libraryEmpty.lineBreakMode=NSLineBreakByWordWrapping;self.libraryEmpty.textColor=SLSecondaryText();
 
     self.uiParent=self.gamePage;
-    [self surface:NSMakeRect(16,89,518,543) color:SLColor(0xffffff) radius:16];
+    [self surface:NSMakeRect(16,89,518,543) color:SLTint(0x484145,0.13) radius:16];
     self.coverPlaceholder=[self label:@"Обложка Steam" frame:NSMakeRect(40,477,470,24) size:14 bold:NO];
-    self.coverPlaceholder.alignment=NSTextAlignmentCenter;self.coverPlaceholder.textColor=[NSColor secondaryLabelColor];
+    self.coverPlaceholder.alignment=NSTextAlignmentCenter;self.coverPlaceholder.textColor=SLSecondaryText();
     self.cover=[[SLShadowCover alloc] initWithFrame:NSMakeRect(40,377,470,220)];self.cover.imageFrameStyle=NSImageFrameNone;
     self.cover.imageAlignment=NSImageAlignCenter;self.cover.imageScaling=NSImageScaleProportionallyUpOrDown;[self.gamePage addSubview:self.cover];
 
     self.gameTitle=[self label:@"Выбери игру" frame:NSMakeRect(28,342,494,32) size:25 bold:YES];
-    self.gameTitle.alignment=NSTextAlignmentCenter;self.gameTitle.maximumNumberOfLines=1;self.gameTitle.lineBreakMode=NSLineBreakByTruncatingTail;
+    self.gameTitle.font=[NSFont systemFontOfSize:25 weight:NSFontWeightSemibold];self.gameTitle.alignment=NSTextAlignmentCenter;self.gameTitle.maximumNumberOfLines=1;self.gameTitle.lineBreakMode=NSLineBreakByTruncatingTail;
     self.playLabel=[self label:@"Игровое время Steam: —" frame:NSMakeRect(28,321,494,19) size:13 bold:NO];
-    self.playLabel.alignment=NSTextAlignmentCenter;self.playLabel.textColor=[NSColor secondaryLabelColor];
+    self.playLabel.alignment=NSTextAlignmentCenter;self.playLabel.textColor=SLSecondaryText();
     self.compatLabel=[self label:@"Совместимость: не проверена" frame:NSMakeRect(28,292,494,26) size:13 bold:NO];
     self.compatLabel.alignment=NSTextAlignmentCenter;self.compatLabel.maximumNumberOfLines=2;self.compatLabel.lineBreakMode=NSLineBreakByWordWrapping;
     self.sizeLabel=[self label:@"Место: уточняется после обновления каталога" frame:NSMakeRect(28,249,494,38) size:12 bold:NO];
@@ -947,8 +1091,9 @@ static const CGFloat SLLibraryArtLeading = 13;
     self.versionPicker=[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];[self versionPickerPlaceholder];self.versionPicker.target=self;self.versionPicker.action=@selector(selectVersion:);[content addSubview:self.versionPicker];self.versionPicker.hidden=YES;
     self.installPicker=[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];[content addSubview:self.installPicker];self.installPicker.hidden=YES;self.installPicker.target=self;self.installPicker.action=@selector(installChanged:);
     // One footer on the window, outside all page views. Its frame never moves.
+    self.uiParent=content;[self surface:NSMakeRect(0,0,1100,55) color:SLTint(0x25252b,0.25) radius:0];self.uiParent=nil;
     NSBox *footerLine=[[NSBox alloc] initWithFrame:NSMakeRect(0,55,1100,1)];footerLine.boxType=NSBoxSeparator;[content addSubview:footerLine];
-    NSTextField *activity=[self label:@"Состояние" frame:NSMakeRect(15,35,1070,17) size:12 bold:YES];activity.textColor=[NSColor secondaryLabelColor];
+    NSTextField *activity=[self label:@"Состояние" frame:NSMakeRect(15,35,1070,17) size:12 bold:YES];activity.textColor=SLSecondaryText();
     self.progress=[[NSProgressIndicator alloc] initWithFrame:NSMakeRect(15,65,1070,12)];self.progress.minValue=0;self.progress.maxValue=100;self.progress.indeterminate=YES;self.progress.displayedWhenStopped=YES;self.progress.hidden=YES;[content addSubview:self.progress];
     self.statusLabel=[self label:@"Готово." frame:NSMakeRect(15,4,1070,30) size:13 bold:NO];self.statusLabel.lineBreakMode=NSLineBreakByWordWrapping;self.statusLabel.maximumNumberOfLines=2;
     self.loginButton.nextKeyView=self.loginButton;
@@ -972,7 +1117,7 @@ static const CGFloat SLLibraryArtLeading = 13;
         NSFileManager *fm=[NSFileManager defaultManager];
         if([fm fileExistsAtPath:[self path:@"account.config"]]||[fm fileExistsAtPath:[self path:@"keychain.enabled"]])[self refresh:nil];else [self login:nil];
     }else if(!self.task&&[self read:@"library.json"] && ![[self read:@"library.json"][@"filtered"] boolValue])[self refresh:nil];else if(!self.task)[self scan:nil];[self showCover];
-    [self runtimeLog:@"SteamLegacy 1.0 / 6075 Gray UI runtime session started"];
+    [self runtimeLog:@"SteamLegacy 1.0.3 / 6084 Cloud verified commit runtime session started"];
 }
 - (NSString *)thumbPath:(NSString *)appid {return [[self path:@"Thumbs"] stringByAppendingPathComponent:[appid stringByAppendingString:@".png"]];}
 - (NSImage *)thumbnail:(NSString *)appid {
@@ -995,7 +1140,7 @@ static const CGFloat SLLibraryArtLeading = 13;
 - (NSView *)tableView:(NSTableView *)v viewForTableColumn:(NSTableColumn *)col row:(NSInteger)row {
     if(row<0||row>=self.games.count)return nil;NSDictionary *g=self.games[row];BOOL name=[col.identifier isEqualToString:@"name"],os=[col.identifier isEqualToString:@"os"];
     NSString *ident=[NSString stringWithFormat:@"%@-%d",name?@"gameCell":os?@"osCell":@"textCell",self.compact];CGFloat h=self.compact?36:62;NSTableCellView *cell=[v makeViewWithIdentifier:ident owner:self];
-    if(!cell){cell=[[NSTableCellView alloc] initWithFrame:NSMakeRect(0,0,col.width,h)];cell.identifier=ident;NSRect labelRect=NSMakeRect(name?57:5,(h-22)/2,col.width-(name?66:10),22);NSTextField *label=os?[[SLLibraryOSLabel alloc] initWithFrame:labelRect]:[[NSTextField alloc] initWithFrame:labelRect];label.alignment=name?NSTextAlignmentLeft:NSTextAlignmentCenter;label.autoresizingMask=NSViewWidthSizable;label.bezeled=NO;label.editable=NO;label.selectable=NO;label.drawsBackground=NO;label.font=name?[NSFont boldSystemFontOfSize:15]:[NSFont systemFontOfSize:os?12:13];label.textColor=SLColor(name?0x202329:0x465364);label.lineBreakMode=NSLineBreakByTruncatingTail;label.maximumNumberOfLines=1;cell.textField=label;[cell addSubview:label];if(name){CGFloat iw=MIN(34,(h-10)*2/3);NSImageView *image=[[NSImageView alloc] initWithFrame:NSMakeRect(SLLibraryArtLeading,5,iw,h-10)];image.imageScaling=NSImageScaleProportionallyUpOrDown;SLLibraryCorners(image,6,YES);cell.imageView=image;[cell addSubview:image];}}
+    if(!cell){cell=[[NSTableCellView alloc] initWithFrame:NSMakeRect(0,0,col.width,h)];cell.identifier=ident;NSRect labelRect=NSMakeRect(name?57:5,(h-22)/2,col.width-(name?66:10),22);NSTextField *label=os?[[SLLibraryOSLabel alloc] initWithFrame:labelRect]:[[NSTextField alloc] initWithFrame:labelRect];label.alignment=name?NSTextAlignmentLeft:NSTextAlignmentCenter;label.autoresizingMask=NSViewWidthSizable;label.bezeled=NO;label.editable=NO;label.selectable=NO;label.drawsBackground=NO;label.font=[NSFont systemFontOfSize:name?14:(os?12:13)];label.textColor=name?SLText():SLSecondaryText();label.lineBreakMode=NSLineBreakByTruncatingTail;label.maximumNumberOfLines=1;cell.textField=label;[cell addSubview:label];if(name){CGFloat iw=MIN(34,(h-10)*2/3);NSImageView *image=[[NSImageView alloc] initWithFrame:NSMakeRect(SLLibraryArtLeading,5,iw,h-10)];image.imageScaling=NSImageScaleProportionallyUpOrDown;SLLibraryCorners(image,6,YES);cell.imageView=image;[cell addSubview:image];}}
     cell.textField.stringValue=[self tableView:v objectValueForTableColumn:col row:row]?:@"";
     cell.toolTip=nil;
     if([col.identifier isEqualToString:@"os"]){NSString *source=g[@"os_source"];NSDictionary *tips=@{@"common":@"ОС из каталога Valve",@"launch":@"ОС из параметров запуска; не гарантия запуска",@"store":@"ОС из магазина Steam; не гарантия запуска",@"depot":@"Только наличие данных для ОС в депоте; запуск не подтверждён",@"unknown":@"Valve не предоставила достаточных данных об ОС"};cell.toolTip=tips[source?:@"unknown"];}
@@ -1040,13 +1185,14 @@ static const CGFloat SLLibraryArtLeading = 13;
     self.previewTimer=nil;
     if(!self.previewPending||![[self selectionKey] isEqualToString:timer.userInfo])return;
     [self requestRequirements:self.appID.stringValue];
-    if(self.task||self.deferredPlayArgs||self.autoResumeFolder)return; // transfer and public catalog requests are independent
+    if(self.task&&[self isTransfer]){self.previewPending=NO;[self startParallelProbe];return;}
+    if(self.task||self.deferredPlayArgs||self.autoResumeFolder)return;
     self.previewPending=NO;self.previewKeyInFlight=[self selectionKey];
     [self start:@[self.automaticVersion?@"auto_preview":@"preview",self.appID.stringValue,self.automaticVersion?@"public":self.branch.stringValue,self.depot.stringValue,self.manifest.stringValue]];
     if(self.task)self.compatLabel.stringValue=@"Анализ совместимости…";
 }
 - (void)tableViewSelectionDidChange:(NSNotification *)n {
-    if(self.reloadingLibrary)return;NSInteger r=self.table.selectedRow;if(r<0||r>=self.games.count)return;
+    if(self.reloadingLibrary)return;NSInteger r=self.table.selectedRow;if(r<0||r>=self.games.count){[self showCover];[self updateAction];return;}
     NSString *a=self.games[r][@"appid"];
     // Keyboard selection changes the visible game too, without toggling it.
     if(self.splitVisible&&NSApp.currentEvent.type==NSEventTypeKeyDown)self.cardApp=a;
@@ -1057,7 +1203,7 @@ static const CGFloat SLLibraryArtLeading = 13;
         self.branch.stringValue=self.automaticVersion?@"public":(saved[@"branch"]?:@"public");self.depot.stringValue=self.automaticVersion?@"":(saved[@"depot"]?:@"");self.manifest.stringValue=self.automaticVersion?@"":(saved[@"manifest"]?:@"");
         [self populateVersions];
     }
-    if(!self.task&&[self nativeBridgeHasApp:a]){if([self registrationReady:a])[self.registeredApps addObject:a];else [self.registeredApps removeObject:a];}
+    if((!self.task||([self isTransfer]&&![self.activeApp isEqual:a]))&&[self nativeBridgeHasApp:a]){if([self registrationReady:a])[self.registeredApps addObject:a];else [self.registeredApps removeObject:a];}
     [self updateInstalls];[self showCover];[self showCompatibility];
     if([self selectedInstall]&&self.automaticVersion){[self cancelPreviewTimer];if(!self.compatLabel.toolTip&&[self.compatLabel.stringValue isEqualToString:@"Совместимость: не проверена"])self.compatLabel.stringValue=@"Локальная копия. Совместимость не подтверждена.";}else [self schedulePreview];
 }
@@ -1080,7 +1226,7 @@ static const CGFloat SLLibraryArtLeading = 13;
         if([requested isEqualToString:@"download_approved"]){NSDictionary *plan=[self read:[NSString stringWithFormat:@"Plans/%@.json",args[1]]];app=[[plan[@"spec"] firstObject] description];}
         else{NSDictionary *job=[self readAbsoluteJob:args[1]];app=[job[@"app"] description];}
         if([self isGameRunning:app]){self.statusLabel.stringValue=@"Нельзя изменять файлы запущенной игры.";return;}
-        if([self hasTrackedGames]&&[self gameDownloadMode]==SLDownloadPause){self.statusLabel.stringValue=@"Для загрузки во время игры выбери другой режим в меню «SteamLegacy».";return;}
+
     }
     self.operation=requested;
     self.transferIdentity=nil;
@@ -1094,9 +1240,7 @@ static const CGFloat SLLibraryArtLeading = 13;
     NSString *operationID=[[[[NSUUID UUID] UUIDString] lowercaseString] stringByReplacingOccurrencesOfString:@"-" withString:@""];
     self.workerStateName=[NSString stringWithFormat:@"state-%@.json",operationID];self.qr.image=nil;self.qr.hidden=YES; self.lastQR=nil;
     NSTask *task=[NSTask new]; task.launchPath=self.python; task.arguments=[@[[[NSBundle mainBundle] pathForResource:@"persistent_worker" ofType:@"pyc"]] arrayByAddingObjectsFromArray:args]; task.currentDirectoryPath=self.root;
-    NSMutableDictionary *env=[[[NSProcessInfo processInfo] environment] mutableCopy];env[@"STEAMLEGACY_STATE_ID"]=operationID;NSInteger limit=[[NSUserDefaults standardUserDefaults] integerForKey:@"SL4LimitKiB"];
-    if([self isTransfer])limit=SLGameDownloadLimit(limit,[self hasTrackedGames],[self gameDownloadMode]);
-    env[@"STEAMLEGACY_LIMIT_KIB"]=[@(limit) stringValue];task.environment=env;
+    NSMutableDictionary *env=[[[NSProcessInfo processInfo] environment] mutableCopy];env[@"STEAMLEGACY_STATE_ID"]=operationID;env[@"STEAMLEGACY_LIMIT_KIB"]=@"0";task.environment=env;
     task.standardInput=[NSFileHandle fileHandleWithNullDevice]; task.standardOutput=[NSFileHandle fileHandleWithNullDevice]; task.standardError=[NSFileHandle fileHandleWithNullDevice];
     @try { [task launch]; self.task=task; [self updatePollTimer]; [self setBusy:YES]; if([self isTransfer]){[self showCompatibility];if(self.requirementsWindow.isVisible)[self renderRequirements];} self.progress.indeterminate=YES;self.progress.hidden=NO; [self.progress startAnimation:nil]; self.statusLabel.stringValue=[self.operation isEqualToString:@"sync_cloud"]?@"Steam Cloud: проверка сохранений…":([self isPreview]?@"Автоматическая проверка выбранной игры…":@"Запуск сетевого ядра…"); } @catch(NSException *e) {[self clearWorkerState];self.statusLabel.stringValue=@"Не удалось запустить Python.";}
 }
@@ -1111,7 +1255,7 @@ static const CGFloat SLLibraryArtLeading = 13;
     self.downloadButton.title=same?@"Пауза":(active?(ready?@"Играть":r?@"Загрузка другой игры":@"В очередь"):([self nativeBridgeHasApp:self.appID.stringValue]?(registered?@"Играть":@"Завершить установку"):!r?@"Скачать":incomplete?@"Продолжить / восстановить":@"Играть"));
     self.downloadButton.enabled=!self.pendingPrepared&&!self.deferredPlayArgs&&[self validApp]&&self.table.selectedRow>=0&&(!self.task||(active&&!self.pausing&&(same||!r||ready)));
     if(self.profileRestartPending){self.downloadButton.enabled=NO;}
-    if(active&&!same&&ready){self.downloadButton.title=@"Дождись загрузки";self.downloadButton.enabled=NO;}
+    if(active&&!same&&ready){BOOL canPlay=registered&&[self nativeBridgeHasApp:self.appID.stringValue]&&(!r||!incomplete)&&![self hasTrackedGames]&&[self runningOfficialSteam]!=nil;self.downloadButton.title=canPlay?@"Играть":@"Дождись загрузки";self.downloadButton.enabled=canPlay&&!self.pausing&&!self.profileRestartPending;}
     if([self isGameRunning:self.appID.stringValue]){self.downloadButton.title=@"Игра запущена";self.downloadButton.enabled=NO;}
     if([[self accountKey] isEqualToString:@"local"]){self.downloadButton.title=@"Войти";self.downloadButton.enabled=!self.task&&!self.profileRestartPending;}
     self.downloadButton.toolTip=[self.downloadButton.title isEqualToString:@"Играть"]?@"Запустить игру через Steam, не синхронизируя сохранения.":self.downloadButton.title;
@@ -1132,11 +1276,11 @@ static const CGFloat SLLibraryArtLeading = 13;
 - (void)primary:(id)s {
     if(!self.task&&[[self accountKey] isEqualToString:@"local"]){[self login:nil];return;}
     if(self.table.selectedRow<0)return;
-    if(self.task){if([self isTransfer]){if([self.activeApp isEqualToString:self.appID.stringValue])[self cancel:nil];else{NSDictionary *r=[self selectedInstall];if(r&&(![r[@"kind"] isEqualToString:@"managed"]||[r[@"state"] isEqualToString:@"Проверена"]))[self play:nil];else if(!r){[self enqueue:nil];self.queueActive=YES;}}}return;}
+    if(self.task){if([self isTransfer]){if([self.activeApp isEqualToString:self.appID.stringValue])[self cancel:nil];else{NSDictionary *r=[self selectedInstall];if([self nativeBridgeHasApp:self.appID.stringValue]&&(!r||![r[@"kind"] isEqualToString:@"managed"]||[r[@"state"] isEqualToString:@"Проверена"]))[self play:nil];else if(!r){[self enqueue:nil];self.queueActive=YES;}}}return;}
     NSDictionary *r=[self selectedInstall];if([self nativeBridgeHasApp:self.appID.stringValue]){[self nativeBridgeLaunch:nil];return;}if(!r)[self download:nil];else if([r[@"kind"] isEqualToString:@"managed"]&&![r[@"state"] isEqualToString:@"Проверена"])[self repair:nil];else [self play:nil];
 }
 - (void)autoSelect:(id)s{if(![self validApp]){self.statusLabel.stringValue=@"Выбери игру.";return;}[self cancelPreviewTimer];[self start:@[@"auto",self.appID.stringValue,@"public",@"",@""]];}
-- (void)probe:(id)s{if(self.task){self.statusLabel.stringValue=@"Дождись окончания текущей операции.";return;}if(![self validApp]){self.statusLabel.stringValue=@"Выбери игру.";return;}[self cancelPreviewTimer];self.previewKeyInFlight=[self selectionKey];[self start:@[self.automaticVersion?@"auto_preview":@"preview",self.appID.stringValue,self.automaticVersion?@"public":self.branch.stringValue,self.depot.stringValue,self.manifest.stringValue]];}
+- (void)probe:(id)s{if(self.task&&[self isTransfer]){[self startParallelProbe];return;}if(self.task){self.statusLabel.stringValue=@"Дождись окончания текущей операции.";return;}if(![self validApp]){self.statusLabel.stringValue=@"Выбери игру.";return;}[self cancelPreviewTimer];self.previewKeyInFlight=[self selectionKey];[self start:@[self.automaticVersion?@"auto_preview":@"preview",self.appID.stringValue,self.automaticVersion?@"public":self.branch.stringValue,self.depot.stringValue,self.manifest.stringValue]];}
 - (NSString *)byteLabel:(id)value {
     if(![value isKindOfClass:[NSNumber class]])return @"неизвестно";
     double n=[value doubleValue];return n>=1073741824.0?[NSString stringWithFormat:@"%.2f ГиБ",n/1073741824.0]:[NSString stringWithFormat:@"%.1f МиБ",n/1048576.0];
@@ -1171,7 +1315,7 @@ static const CGFloat SLLibraryArtLeading = 13;
     NSString *source=checked?@"проверенный манифест":estimate?@"оценка каталога":@"уточняется при анализе";
     NSString *warning=([disk isKindOfClass:[NSNumber class]]&&free&&[disk doubleValue]>free.doubleValue)?@" · места мало":@"";
     self.sizeLabel.stringValue=[NSString stringWithFormat:@"На диске: %@ · Загрузка: %@\nСвободно: %@%@ · %@",[self byteLabel:disk],[self byteLabel:transfer],[self byteLabel:free],warning,source];
-    self.sizeLabel.textColor=warning.length?[NSColor systemRedColor]:[NSColor labelColor];
+    self.sizeLabel.textColor=warning.length?SLColor(0xffd5cd):SLText();
     self.sizeLabel.toolTip=@"Размер полной новой копии выбранной ветки для macOS. Загрузка приблизительная; служебные файлы, повторы и запас места не включены. Данные манифеста относятся к последней проверенной сборке.";
 }
 - (void)showCompatibilityAction:(id)s{[self rememberVersion];[self showCompatibility];}
@@ -1205,7 +1349,66 @@ static const CGFloat SLLibraryArtLeading = 13;
         self.compatLabel.stringValue=[NSString stringWithFormat:@"%@ · macOS %@ · %@",r[@"branch"],r[@"minos"],label];
         self.compatLabel.toolTip=r[@"reason"];break;
     }
+    if([self.parallelProbeKey isEqual:[self selectionKey]]){
+        if(self.parallelProbeTask)self.compatLabel.stringValue=@"Анализ одновременно с загрузкой…";
+        else if(self.parallelProbeResult){
+            NSDictionary *r=self.parallelProbeResult[@"probe"];
+            if([self.parallelProbeResult[@"ok"] boolValue]&&[r isKindOfClass:[NSDictionary class]]){
+                NSString *label=[r[@"state"] isEqual:@"pass"]?@"Предварительно совместима":[r[@"state"] isEqual:@"bad"]?@"Несовместима":@"Не определена";
+                self.compatLabel.stringValue=[NSString stringWithFormat:@"Анализ %@ · macOS %@ · %@",r[@"branch"]?:@"?",r[@"minos"]?:@"?",label];
+                self.compatLabel.toolTip=r[@"reason"];
+            }else self.compatLabel.toolTip=self.parallelProbeResult[@"message"];
+        }
+    }
+
 }
+- (void)startParallelProbe {
+    if(!self.task.isRunning||![self isTransfer]||![self validApp]||self.parallelProbeTask)return;
+    NSString *script=[[NSBundle mainBundle] pathForResource:@"parallel_actions" ofType:@"pyc"];
+    if(!script||!self.python.length)return;
+    NSString *app=[self.appID.stringValue copy],*key=[self selectionKey],*account=[self accountKey];
+    self.parallelProbeResult=nil;self.parallelProbeKey=key;
+    NSTask *task=[NSTask new];NSPipe *output=[NSPipe pipe];
+    task.launchPath=self.python;task.arguments=@[script,@"probe",self.automaticVersion?@"auto_preview":@"preview",app,self.automaticVersion?@"public":self.branch.stringValue,self.depot.stringValue,self.manifest.stringValue];
+    task.standardInput=[NSFileHandle fileHandleWithNullDevice];task.standardOutput=output;task.standardError=[NSFileHandle fileHandleWithNullDevice];
+    @try{[task launch];}@catch(NSException *e){return;}
+    self.parallelProbeTask=task;
+    if([app isEqual:self.appID.stringValue])self.compatLabel.stringValue=@"Анализ одновременно с загрузкой…";
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+        NSData *bytes=[output.fileHandleForReading readDataToEndOfFile];[task waitUntilExit];
+        id decoded=bytes.length<262144?[NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil]:nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if(self.parallelProbeTask!=task)return;
+            self.parallelProbeTask=nil;
+            if(![account isEqual:[self accountKey]])return;
+            if([decoded isKindOfClass:[NSDictionary class]]&&[decoded[@"ok"] boolValue]&&[decoded[@"app"] isEqual:app]&&[decoded[@"steamid"] isEqual:account]){
+                self.parallelProbeResult=decoded;
+            }else self.parallelProbeResult=@{@"ok":@NO,@"message":([decoded isKindOfClass:[NSDictionary class]]&&[decoded[@"message"] isKindOfClass:[NSString class]])?decoded[@"message"]:@"Не удалось завершить анализ; повтори проверку."};
+            if([key isEqual:[self selectionKey]]){[self showCompatibility];if(self.requirementsWindow.isVisible)[self renderRequirements];}
+        });
+    });
+}
+- (void)parallelPlay:(NSString *)app {
+    if(!self.task.isRunning||![self isTransfer]||self.pausing||!self.activeApp.length||[app isEqual:self.activeApp]||
+       self.pendingPrepared||self.profileRestartPending||[self hasTrackedGames]||![self runningOfficialSteam]){
+        self.statusLabel.stringValue=@"Можно запустить только другую полностью установленную игру при работающем Steam.";return;
+    }
+    NSURL *url=[self officialSteamURL];
+    NSString *script=[[NSBundle mainBundle] pathForResource:@"parallel_actions" ofType:@"pyc"];
+    if(!url||!script||![self referenceLaunchAllowed:url])return;
+    NSTask *task=[NSTask new];NSPipe *out=[NSPipe pipe];task.launchPath=self.python;
+    task.arguments=@[script,@"launch",app,self.activeApp,url.path];task.standardInput=[NSFileHandle fileHandleWithNullDevice];
+    task.standardOutput=out;task.standardError=[NSFileHandle fileHandleWithNullDevice];
+    @try{[task launch];NSData *bytes=[out.fileHandleForReading readDataToEndOfFile];[task waitUntilExit];
+        id st=bytes.length<65536?[NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil]:nil;
+        if(![st isKindOfClass:[NSDictionary class]]||![st[@"ok"] boolValue]||![st[@"native_app"] isEqual:app]){
+            self.statusLabel.stringValue=[st isKindOfClass:[NSDictionary class]]?st[@"message"]?:@"Не удалось проверить запуск.":@"Не удалось проверить запуск.";return;
+        }
+        if(![self runningOfficialSteam]||[self hasTrackedGames]||[app isEqual:self.activeApp])return;
+        [self.registeredApps addObject:app];[self nativeDispatch:st];[self updateAction];
+    }@catch(NSException *e){self.statusLabel.stringValue=@"Не удалось проверить установленную игру. Загрузка продолжается.";}
+}
+
 - (void)requestRequirements:(NSString *)app {
     if(!app.length||[app rangeOfString:@"^[1-9][0-9]{0,9}$" options:NSRegularExpressionSearch].location==NSNotFound||app.longLongValue>4294967295LL||self.requirementsTask)return;
     if(!self.requirementsCache)self.requirementsCache=[NSMutableDictionary dictionary];
@@ -1299,7 +1502,7 @@ static const CGFloat SLLibraryArtLeading = 13;
         scroll.documentView=view;[window.contentView addSubview:scroll];[window center];
         self.requirementsWindow=window;self.requirementsText=view;
     }
-    [self requestRequirements:self.requirementsApp];[self renderRequirements];
+    [self requestRequirements:self.requirementsApp];if(self.task&&[self isTransfer])[self startParallelProbe];[self renderRequirements];
     [self.requirementsWindow makeKeyAndOrderFront:nil];
 }
 - (void)checkCompatibilityAgain:(id)sender {
@@ -1408,7 +1611,8 @@ static const CGFloat SLLibraryArtLeading = 13;
     if([a runModal]==NSAlertFirstButtonReturn)[self start:@[@"native_stage",self.appID.stringValue,folder]];
 }
 - (void)nativePreflight:(NSString *)app registrationOnly:(BOOL)only {
-    if(!app.length||self.task||self.pendingPrepared||[self hasTrackedGames]||[self workerLocked]||self.profileRestartPending)return;
+    if(!only&&self.task&&[self isTransfer]){[self parallelPlay:app];return;}
+    if(!app.length||self.task||self.pendingPrepared||([self hasTrackedGames]&&(!only||[self isGameRunning:app]||![self runningOfficialSteam]))||[self workerLocked]||self.profileRestartPending)return;
     [self cancelPreviewTimer];
     NSURL *url=[self officialSteamURL];
     if(!url||![self referenceLaunchAllowed:url]){self.statusLabel.stringValue=@"Не найден проверенный Steam.";return;}
@@ -1461,7 +1665,10 @@ static const CGFloat SLLibraryArtLeading = 13;
     if(!install&&(![st[@"native_intent"] isEqualToString:@"preflight"]||![self.appID.stringValue isEqual:app])){
         self.statusLabel.stringValue=@"Выбранная игра изменилась или наблюдение недоступно. Запуск отменён.";return;
     }
+    BOOL parallel=self.task&&[self isTransfer];
+    if(parallel&&(install||![self runningOfficialSteam]||[app isEqual:self.activeApp])){self.statusLabel.stringValue=@"Параллельный запуск отменён; загрузка продолжается.";return;}
     BOOL watching=!install&&[self armCloudWatch:st];
+    if(parallel&&!watching){self.statusLabel.stringValue=@"Не удалось наблюдать игру; загрузка продолжается.";return;}
     BOOL ok=NO;
     if(install)ok=[[NSWorkspace sharedWorkspace] openURL:request];
     else{
@@ -1531,16 +1738,18 @@ static const CGFloat SLLibraryArtLeading = 13;
 - (NSString *)onboardingOutput:(NSArray *)args exitCode:(int *)code {
     *code=-1;
     NSString *script=[[NSBundle mainBundle] pathForResource:@"onboarding" ofType:@"pyc"];
-    if(!script||![[NSFileManager defaultManager] isExecutableFileAtPath:@"/usr/bin/python"])return @"PREFLIGHT_UNAVAILABLE";
-    NSTask *task=[NSTask new]; task.launchPath=@"/usr/bin/python";
-    task.arguments=[@[script] arrayByAddingObjectsFromArray:args];
+    if(!script)return @"PREFLIGHT_UNAVAILABLE: onboarding.pyc";
+    if(!self.python.length||![[NSFileManager defaultManager] isExecutableFileAtPath:self.python])return @"PREFLIGHT_UNAVAILABLE: SteamLegacy Python 3.11";
+    NSTask *task=[NSTask new]; task.launchPath=self.python;
+    task.arguments=[@[@"-E",@"-s",@"-B",script] arrayByAddingObjectsFromArray:args];
     NSPipe *pipe=[NSPipe pipe]; task.standardOutput=pipe;
-    task.standardError=[NSFileHandle fileHandleWithNullDevice];task.standardInput=[NSFileHandle fileHandleWithNullDevice];
+    task.standardError=pipe;task.standardInput=[NSFileHandle fileHandleWithNullDevice];
     @try {
         [task launch];
         NSData *data=[[pipe fileHandleForReading] readDataToEndOfFile];
         [task waitUntilExit]; *code=task.terminationStatus;
-        return [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]?:@"INVALID_PREFLIGHT_OUTPUT";
+        NSString *result=[[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        return result.length?result:@"EMPTY_PREFLIGHT_OUTPUT";
     } @catch(NSException *e) {return @"PREFLIGHT_FAILED";}
 }
 - (BOOL)referenceLaunchAllowed:(NSURL *)url {
@@ -1903,65 +2112,12 @@ static const CGFloat SLLibraryArtLeading = 13;
         }
         if(success&&[st[@"official_account"] isKindOfClass:[NSString class]]&&[st[@"official_account"] isEqualToString:@"matched"]){self.officialAccountPrompted=NO;self.startupAccountMatched=YES;if(!self.profilePrompted&&![self nativeBridgeActive])[self watchFirstProfile];if(self.startupHideDeadline>0)self.startupHideDeadline=MAX(self.startupHideDeadline,[NSProcessInfo processInfo].systemUptime+30);[self updatePollTimer];}
         if([op isEqualToString:@"sync_cloud"]){
-            [self runtimeLog:msg?:@"Steam Cloud: нет результата"];
-            NSDictionary *review=[st[@"cloud_review"] isKindOfClass:[NSDictionary class]]?st[@"cloud_review"]:nil;
-            if(success&&review&&[st[@"native_app"] isEqualToString:self.appID.stringValue]){
-                NSString *app=[self.appID.stringValue copy],*file=review[@"name"],*token=review[@"token"];
-                if([file isKindOfClass:[NSString class]]&&[token isKindOfClass:[NSString class]]&&token.length==64){
-                    NSAlert *a=[NSAlert new];a.messageText=@"Отправить найденный слот?";
-                    a.informativeText=[NSString stringWithFormat:@"%@ · %@ (%@)\nSteamLegacy нашла файл в кэше Steam, но не может подтвердить, что это свежий прогресс. Отправляй только если узнаёшь слот. Будет добавлен один файл для macOS, остальные сохранения не затрагиваются.",self.gameTitle.stringValue,file,[self byteLabel:review[@"size"]]];
-                    [a addButtonWithTitle:@"Отмена"];[a addButtonWithTitle:@"Отправить этот файл"];
-                    if([a runModal]==NSAlertSecondButtonReturn&&[self.appID.stringValue isEqualToString:app]&&!self.task){
-                        [self start:@[@"sync_cloud",app,token]];return;
-                    }
-                    self.statusLabel.stringValue=@"Cloud: слот не отправлен.";
-                }
+            NSString *summary=msg?:@"Steam Cloud: синхронизация не подтверждена.";
+            if([st[@"cloud_review"] isKindOfClass:[NSDictionary class]]){
+                summary=@"Cloud: найден файл, но не подтверждено, что это свежий сейв. Ничего не отправлено.";
             }
-            NSArray *paths=[st[@"cloud_conflict_paths"] isKindOfClass:[NSArray class]]?st[@"cloud_conflict_paths"]:nil;
-            void (^showConflictFiles)(void)=^{
-                NSMutableArray *urls=[NSMutableArray array];
-                for(id path in paths)if([path isKindOfClass:[NSString class]]&&[path isAbsolutePath])
-                    [urls addObject:[NSURL fileURLWithPath:path]];
-                if(urls.count)[[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:urls];
-            };
-            NSArray *replacements=[st[@"cloud_replace_reviews"] isKindOfClass:[NSArray class]]?st[@"cloud_replace_reviews"]:nil;
-            if(replacements.count&&[st[@"native_app"] isEqualToString:self.appID.stringValue]){
-                NSString *app=[self.appID.stringValue copy],*account=[[self accountKey] copy];
-                NSPopUpButton *picker=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,410,28) pullsDown:NO];
-                [picker addItemWithTitle:@"Выбери файл"];
-                NSMutableArray *tokens=[NSMutableArray array];
-                for(id item in replacements){
-                    if(![item isKindOfClass:[NSDictionary class]])continue;
-                    NSString *name=item[@"name"],*token=item[@"token"];
-                    if(![name isKindOfClass:[NSString class]]||![token isKindOfClass:[NSString class]]||token.length!=64)continue;
-                    NSString *source=[item[@"source"] isEqual:@"cache"]?@"кэш Steam":@"папка игры";
-                    [picker addItemWithTitle:[NSString stringWithFormat:@"%@ (%@)",name,source]];
-                    [tokens addObject:token];
-                }
-                if(tokens.count){
-                    NSAlert *a=[NSAlert new];a.messageText=@"Какой сейв на Mac продвинулся дальше?";
-                    a.informativeText=[NSString stringWithFormat:@"%@\n\nИгра хранит прогресс в своём формате, поэтому SteamLegacy не знает, какая версия дальше. Выбери файл только если уверен: его копия с Mac заменит этот файл в Steam Cloud, в том числе для других устройств. Остальные файлы и локальные копии не изменятся.",msg?:@""];
-                    [a setAccessoryView:picker];
-                    [a addButtonWithTitle:@"Не заменять"];[a addButtonWithTitle:@"Заменить выбранный файл"];
-                    if(paths.count)[a addButtonWithTitle:@"Показать файлы"];
-                    NSInteger choice=[a runModal], index=picker.indexOfSelectedItem-1;
-                    if(choice==NSAlertSecondButtonReturn&&index>=0&&(NSUInteger)index<tokens.count&&
-                       [self.appID.stringValue isEqualToString:app]&&[[self accountKey] isEqualToString:account]&&!self.task){
-                        [self start:@[@"sync_cloud",app,[@"replace:" stringByAppendingString:tokens[index]]]];return;
-                    }
-                    if(choice==NSAlertThirdButtonReturn)showConflictFiles();
-                    if(choice==NSAlertSecondButtonReturn)self.statusLabel.stringValue=@"Cloud: файл не выбран или игра изменилась. Ничего не отправлено.";
-                    return;
-                }
-            }
-            if(paths.count&&[st[@"native_app"] isEqualToString:self.appID.stringValue]){
-                NSAlert *a=[NSAlert new];a.messageText=@"Есть разные версии сохранений";
-                a.informativeText=[NSString stringWithFormat:@"%@\n\nЕсли хочешь загрузить облачную версию, сначала перемести конфликтующие локальные файлы из папки сохранений, не удаляя их. Затем снова нажми Cloud.",msg?:@""];
-                [a addButtonWithTitle:@"Оставить как есть"];[a addButtonWithTitle:@"Показать файлы"];
-                if([a runModal]==NSAlertSecondButtonReturn)showConflictFiles();
-                return;
-            }
-            if(!success&&!paused){NSAlert *a=[NSAlert new];a.messageText=@"Steam Cloud";a.informativeText=msg?:@"Синхронизация не подтверждена.";[a addButtonWithTitle:@"OK"];[a runModal];}
+            self.statusLabel.stringValue=summary;
+            [self runtimeLog:summary];
         }
         if([@[@"native_stage",@"native_launch",@"native_release"] containsObject:op]){
             [self updateCloudStatus];[self runtimeLog:msg?:@"Native Bridge: нет результата"];
@@ -2059,19 +2215,9 @@ static const CGFloat SLLibraryArtLeading = 13;
 }
 - (void)nextQueue {if(self.task.isRunning||self.pendingPrepared||self.deferredPlayArgs||self.autoResumeFolder||([self hasTrackedGames]&&[self gameDownloadMode]==SLDownloadPause))return;NSString *account=[self accountKey];NSUInteger i=[self.downloadQueue indexOfObjectPassingTest:^BOOL(NSDictionary *j,NSUInteger n,BOOL *stop){return [j[@"account"] isEqualToString:account];}];if(i==NSNotFound){self.queueActive=NO;return;}NSDictionary *j=self.downloadQueue[i];[self.downloadQueue removeObjectAtIndex:i];[self saveQueue];self.appID.stringValue=j[@"app"];self.automaticVersion=j[@"automatic"]?[j[@"automatic"] boolValue]:([j[@"branch"] isEqualToString:@"public"]&&![j[@"depot"] length]&&![j[@"manifest"] length]);self.branch.stringValue=j[@"branch"];self.depot.stringValue=j[@"depot"];self.manifest.stringValue=j[@"manifest"];[self.versionPicker removeAllItems];[self versionPickerPlaceholder];[self filter:nil];[self updateInstalls];[self showCover];[self showCompatibility];[self download:nil];}
 - (void)versionPickerPlaceholder {[self.versionPicker addItemWithTitle:@"Автоматический подбор"];}
-- (SLGameDownloadMode)gameDownloadMode {
-    NSString *mode=[[NSUserDefaults standardUserDefaults] stringForKey:@"SL51GameDownload"];
-    if([mode isEqualToString:@"pause"])return SLDownloadPause;
-    if([mode isEqualToString:@"continue"])return SLDownloadContinue;
-    return SLDownloadLimited;
-}
-- (void)gameDownloadSettings:(id)sender {
-    NSAlert *a=[NSAlert new];a.messageText=@"Загрузка во время игры";a.informativeText=@"Перед запуском загрузка кратковременно останавливается для подготовки игры. Затем можно продолжить её либо отложить до выхода. Ограничение — до 1024 КиБ/с, если общий лимит не ниже.";
-    NSPopUpButton *p=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,290,28) pullsDown:NO];[p addItemsWithTitles:@[@"Пауза до выхода",@"Ограничить до 1024 КиБ/с (рекомендуется)",@"Продолжить с общим лимитом"]];
-    NSArray *modes=@[@"pause",@"limited",@"continue"];NSUInteger i=[modes indexOfObject:[[NSUserDefaults standardUserDefaults] stringForKey:@"SL51GameDownload"]?:@"limited"];[p selectItemAtIndex:i==NSNotFound?0:i];a.accessoryView=p;[a addButtonWithTitle:@"Сохранить"];[a addButtonWithTitle:@"Отмена"];
-    if([a runModal]==NSAlertFirstButtonReturn){[[NSUserDefaults standardUserDefaults] setObject:modes[p.indexOfSelectedItem] forKey:@"SL51GameDownload"];[self updatePollTimer];}
-}
-- (void)speedLimit:(id)s {NSAlert *a=[NSAlert new];a.messageText=@"Ограничение загрузки";a.informativeText=@"КиБ/с сжатых игровых блоков. 0 — без ограничения. Применяется к новой загрузке; сетевые повторы и краткие пики не ограничиваются.";NSTextField *f=[[NSTextField alloc] initWithFrame:NSMakeRect(0,0,220,24)];f.stringValue=[@([[NSUserDefaults standardUserDefaults] integerForKey:@"SL4LimitKiB"]) stringValue];a.accessoryView=f;[a addButtonWithTitle:@"Сохранить"];[a addButtonWithTitle:@"Отмена"];if([a runModal]==NSAlertFirstButtonReturn){if([f.stringValue rangeOfString:@"^[0-9]{1,6}$" options:NSRegularExpressionSearch].location!=NSNotFound&&f.integerValue<=102400)[[NSUserDefaults standardUserDefaults] setInteger:f.integerValue forKey:@"SL4LimitKiB"];else self.statusLabel.stringValue=@"Укажи число от 0 до 102400.";}}
+- (SLGameDownloadMode)gameDownloadMode {return SLDownloadContinue;}
+- (void)gameDownloadSettings:(id)sender {self.statusLabel.stringValue=@"Загрузка продолжается во время игры без ограничения SteamLegacy.";}
+- (void)speedLimit:(id)s {[self gameDownloadSettings:s];}
 - (void)updateCloudStatus {
     if(!self.cloudButton)return;
     BOOL ready=[self validApp]&&[self nativeBridgeHasApp:self.appID.stringValue]&&[self.registeredApps containsObject:self.appID.stringValue]&&![[self accountKey] isEqualToString:@"local"];
