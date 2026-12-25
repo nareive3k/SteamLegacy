@@ -3,7 +3,6 @@
 SL_PYBASE=/Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11
 SL_RUNTIME="$HOME/Library/Application Support/SteamLegacy/Runtime"
 SL_PYTHON="$SL_RUNTIME/python/bin/python"
-sl_dialog() { /usr/bin/osascript -e 'on run argv' -e 'display dialog (item 1 of argv) with title "SteamLegacy — установка" buttons {"Отмена", "Продолжить"} default button "Продолжить" cancel button "Отмена"' -e 'end run' "$1" >/dev/null; }
 sl_wait_for() { local i; for ((i=0;i<360;i++)); do if "$@" >/dev/null 2>&1; then return 0; fi; sleep 5; done; return 1; }
 sl_python_ok() { [[ -x "$1" ]] && "$1" -c 'import sys,platform,ssl,venv; assert sys.version_info[:2]==(3,11) and platform.machine()=="x86_64"' >/dev/null 2>&1; }
 sl_fetch() { /usr/bin/curl --fail --location --show-error --retry 2 --connect-timeout 20 --max-time 900 --proto '=https' --proto-redir '=https' --output "$2" "$1"; }
@@ -14,7 +13,7 @@ sl_prepare_python() {
   if [[ -x "$HOME/SteamDownloader311/bin/python" ]] && "$HOME/SteamDownloader311/bin/python" runtime_check.pyc; then PYTHON="$HOME/SteamDownloader311/bin/python"; return; fi
   if ! sl_python_ok "$SL_PYBASE"; then
     echo '[2/4] Загрузка Python 3.11.9 с python.org'
-    sl_dialog 'Сейчас будет загружен подписанный Python 3.11.9. Подтверди установку в стандартном окне macOS.'
+    echo 'При отсутствии Python будет открыт штатный подписанный установщик macOS; системное разрешение не обходится.'
     local pkg="$SL_RUNTIME/python-3.11.9-macos11.pkg" sig
     sl_fetch 'https://www.python.org/ftp/python/3.11.9/python-3.11.9-macos11.pkg' "$pkg.part"
     mv "$pkg.part" "$pkg"
