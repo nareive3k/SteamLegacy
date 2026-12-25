@@ -6,14 +6,16 @@
 	<string>SteamLegacy</string>
 	<key>CFBundleIdentifier</key>
 	<string>local.steamlegacy.client</string>
+	<key>CFBundleIconFile</key>
+	<string>SteamLegacy.icns</string>
 	<key>CFBundleName</key>
 	<string>SteamLegacy</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.4</string>
+	<string>1.0.5</string>
 	<key>CFBundleVersion</key>
-	<string>6086</string>
+	<string>6090</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>10.14</string>
 	<key>NSHighResolutionCapable</key>

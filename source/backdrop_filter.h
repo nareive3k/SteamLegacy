@@ -52,13 +52,15 @@ static inline int SLBackdropRender(const uint8_t *input,size_t w,size_t h,uint8_
             float vig=2.0f*fabsf(xn-.5f);
             /* Smooth continuous gradient (no stepped integer tint), preserve
                saturated cover colors while controlling overly bright patches. */
-            float scale=.54f-.13f*yn-.045f*vig*vig;
+            float scale=.56f-.13f*yn-.045f*vig*vig;
             float v[3];
             for(unsigned c=0;c<3;c++){
                 float top=a[3*(y0*w+x0)+c]*(1-fx)+a[3*(y0*w+x1)+c]*fx;
                 float bottom=a[3*(y1*w+x0)+c]*(1-fx)+a[3*(y1*w+x1)+c]*fx;
-                v[c]=(top*(1-fy)+bottom*fy)*scale+(7.0f+2.5f*c);
+                v[c]=(top*(1-fy)+bottom*fy)*scale+(7.0f+1.25f*c);
             }
+            float neutral=.2126f*v[0]+.7152f*v[1]+.0722f*v[2];
+            for(unsigned c=0;c<3;c++)v[c]=fmaxf(0,neutral+1.12f*(v[c]-neutral));
             float l2=.2126f*v[0]*v[0]+.7152f*v[1]*v[1]+.0722f*v[2]*v[2];
             float limit=.125f*255.0f*255.0f;
             float gain=l2>limit?sqrtf(limit/l2):1;

@@ -29,6 +29,10 @@ static NSColor *SLTint(unsigned rgb,CGFloat alpha){
     if([NSWorkspace sharedWorkspace].accessibilityDisplayShouldReduceTransparency)alpha=1;
     return [SLColor(rgb) colorWithAlphaComponent:alpha];
 }
+static NSColor *SLGlassTint(unsigned rgb,CGFloat alpha,unsigned opaqueFallback){
+    if([NSWorkspace sharedWorkspace].accessibilityDisplayShouldReduceTransparency)return SLColor(opaqueFallback);
+    return [SLColor(rgb) colorWithAlphaComponent:alpha];
+}
 @interface SLBackdropView : NSView
 @property (nonatomic,strong) NSImage *currentArtwork;
 - (void)setArtwork:(NSImage *)image;
@@ -56,30 +60,47 @@ static void SLLibraryCorners(NSView *view, CGFloat radius, BOOL clip) {
     view.layer.cornerRadius=radius;
     view.layer.masksToBounds=clip;
 }
-// A known path avoids sampling the entire view or introducing a blur layer.
+// Four disjoint exterior contour bands. The interior is completely clear;
+// no shadowPath blur, rasterization timer or live backdrop sampling.
+static NSString *const SLEdgeShadowName=@"SLEdgeShadow6087";
+static CALayer *SLEdgeShadowLayer(NSView *view) {
+    for(CALayer *layer in view.layer.sublayers)if([layer.name isEqualToString:SLEdgeShadowName])return layer;
+    return nil;
+}
+static void SLRemoveEdgeShadow(NSView *view) {
+    [CATransaction begin];[CATransaction setDisableActions:YES];
+    [SLEdgeShadowLayer(view) removeFromSuperlayer];[CATransaction commit];
+}
 static void SLSoftShadow(NSView *view, NSRect outline, CGFloat corner, BOOL panel) {
     if(NSIsEmptyRect(outline))return;
     view.wantsLayer=YES;
     CALayer *layer=view.layer;
-    CGPathRef path=CGPathCreateWithRoundedRect(outline,corner,corner,NULL);
-    if(!path)return;
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
+    CGFloat step=panel?1.5:0.75,extent=step*4;
+    NSRect frame=NSInsetRect(layer.bounds,-extent,-extent);
+    NSRect inner=NSOffsetRect(outline,-NSMinX(frame),-NSMinY(frame));
+    static const CGFloat opacity[4]={.14,.085,.043,.018};
+    [CATransaction begin];[CATransaction setDisableActions:YES];
+    [SLEdgeShadowLayer(view) removeFromSuperlayer];
     layer.masksToBounds=NO;
-    layer.shadowColor=SLColor(0x18202d).CGColor;
-    layer.shadowOpacity=panel?0.10f:0.075f;
-    layer.shadowRadius=panel?6:2;
-    layer.shadowOffset=CGSizeMake(0,-(panel?2:1));
-    layer.shadowPath=path;
+    CALayer *edge=[CALayer layer];edge.name=SLEdgeShadowName;edge.frame=frame;edge.masksToBounds=NO;
+    for(NSUInteger i=0;i<4;i++){
+        CGFloat inside=step*i,outside=step*(i+1);
+        CGMutablePathRef ring=CGPathCreateMutable();if(!ring)continue;
+        CGPathAddRoundedRect(ring,NULL,NSInsetRect(inner,-outside,-outside),corner+outside,corner+outside);
+        CGPathAddRoundedRect(ring,NULL,NSInsetRect(inner,-inside,-inside),corner+inside,corner+inside);
+        CAShapeLayer *band=[CAShapeLayer layer];band.frame=edge.bounds;band.path=ring;band.fillRule=kCAFillRuleEvenOdd;
+        band.fillColor=[SLColor(0x171820) colorWithAlphaComponent:opacity[i]].CGColor;
+        [edge addSublayer:band];CGPathRelease(ring);
+    }
+    [layer insertSublayer:edge atIndex:0];
     [CATransaction commit];
-    CGPathRelease(path);
 }
 
 static NSRect SLLibraryControlRect(NSView *view) { return NSInsetRect(view.bounds,2,3); }
 static void SLDrawLibraryControlPlate(NSView *view, BOOL pressed) {
     NSBezierPath *path=[NSBezierPath bezierPathWithRoundedRect:SLLibraryControlRect(view) xRadius:8 yRadius:8];
-    [SLTint(pressed?0x5c5758:0x3c393d,pressed?0.34:0.22) setFill];[path fill];
-    [SLTint(0xb7b8bf,0.27) setStroke];[path setLineWidth:1];[path stroke];
+    [SLGlassTint(pressed?0x868085:0x99939a,pressed?0.14:0.10,pressed?0x5c5758:0x3c393d) setFill];[path fill];
+    [SLTint(0xc5c5ca,0.25) setStroke];[path setLineWidth:1];[path stroke];
 }
 
 // A plain AppKit text editor inside the shared search/filter shape. Draw a
@@ -117,7 +138,7 @@ static void SLDrawLibraryControlPlate(NSView *view, BOOL pressed) {
 - (void)setFrameSize:(NSSize)size {
     [super setFrameSize:size];
     [self layoutSearchContent];
-    if(self.layer.shadowPath)SLSoftShadow(self,SLLibraryControlRect(self),8,NO);
+    if(SLEdgeShadowLayer(self))SLSoftShadow(self,SLLibraryControlRect(self),8,NO);
 }
 - (void)mouseDown:(NSEvent *)event { [self.window makeFirstResponder:self.field]; }
 - (void)drawRect:(NSRect)dirty {
@@ -143,11 +164,7 @@ static void SLDrawLibraryControlPlate(NSView *view, BOOL pressed) {
     [super setImage:image];
     NSSize size=image.size;
     if(!image||size.width<=0||size.height<=0){
-        [CATransaction begin];
-        [CATransaction setDisableActions:YES];
-        self.layer.shadowPath=NULL;
-        self.layer.shadowOpacity=0;
-        [CATransaction commit];
+        SLRemoveEdgeShadow(self);
         return;
     }
     NSRect b=self.bounds;
@@ -225,21 +242,25 @@ static const CGFloat SLLibraryArtLeading = 13;
 - (void)drawTile:(NSColor *)colour {
     NSRect tile=NSInsetRect(self.bounds,4,3);
     NSBezierPath *path=[NSBezierPath bezierPathWithRoundedRect:tile xRadius:8 yRadius:8];
-    [NSGraphicsContext saveGraphicsState];
-    NSShadow *shadow=[NSShadow new];
-    shadow.shadowColor=[SLColor(0x18202d) colorWithAlphaComponent:0.07];
-    shadow.shadowBlurRadius=1.5;shadow.shadowOffset=NSMakeSize(0,-1);
-    [shadow set];
+    // Shadows stay within the existing row gaps and never darken the glass.
+    const CGFloat opacity[3]={.14,.075,.026};
+    for(NSUInteger i=0;i<3;i++){
+        CGFloat inside=.8*i,outside=.8*(i+1);
+        NSBezierPath *ring=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(tile,-outside,-outside) xRadius:8+outside yRadius:8+outside];
+        [ring appendBezierPath:[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(tile,-inside,-inside) xRadius:8+inside yRadius:8+inside]];
+        ring.windingRule=NSEvenOddWindingRule;
+        [[SLColor(0x171820) colorWithAlphaComponent:opacity[i]] setFill];[ring fill];
+    }
     [colour setFill];[path fill];
-    [NSGraphicsContext restoreGraphicsState];
+    [SLTint(0xc5c5ca,self.isSelected?.22:.13) setStroke];path.lineWidth=.65;[path stroke];
 }
 - (void)drawBackgroundInRect:(NSRect)dirty {
     if(self.isSelected&&self.selectionHighlightStyle!=NSTableViewSelectionHighlightStyleNone)return;
-    [self drawTile:SLTint(0x303036,0.17)];
+    [self drawTile:SLGlassTint(0xb2adb3,0.085,0x303036)];
 }
 - (void)drawSelectionInRect:(NSRect)dirty {
     if(self.selectionHighlightStyle==NSTableViewSelectionHighlightStyleNone)return;
-    [self drawTile:SLTint(0x82563b,0.32)];
+    [self drawTile:SLGlassTint(0x9a613d,0.23,0x82563b)];
 }
 @end
 
@@ -312,7 +333,7 @@ static const CGFloat SLLibraryArtLeading = 13;
     (void)dirty;NSRect bounds=self.radius>0?NSInsetRect(self.bounds,.5,.5):self.bounds;
     NSBezierPath *path=[NSBezierPath bezierPathWithRoundedRect:bounds xRadius:self.radius yRadius:self.radius];
     [self.fillColor setFill];[path fill];
-    if(self.radius>0){[SLTint(0xc5c5ca,.19) setStroke];path.lineWidth=1;[path stroke];}
+    if(self.radius>0){[SLTint(0xc5c5ca,.20) setStroke];path.lineWidth=1;[path stroke];}
 }
 @end
 
@@ -522,7 +543,7 @@ static const CGFloat SLLibraryArtLeading = 13;
 }
 - (NSButton *)button:(NSString *)s frame:(NSRect)r action:(SEL)a {
     NSButton *b=[[SLSecondaryButton alloc] initWithFrame:r]; b.title=s; b.bezelStyle=NSBezelStyleRounded; b.target=self; b.action=a; [(self.uiParent?:self.window.contentView) addSubview:b];
-    SLSoftShadow(b,NSInsetRect(b.bounds,4,MAX(3,(NSHeight(b.bounds)-22)/2)),7,NO);return b;
+    SLSoftShadow(b,SLLibraryControlRect(b),8,NO);return b;
 }
 - (NSBox *)whitePanel:(NSRect)rect {
     NSBox *box=[[NSBox alloc] initWithFrame:rect];box.boxType=NSBoxCustom;
@@ -539,6 +560,7 @@ static const CGFloat SLLibraryArtLeading = 13;
 - (void)surface:(NSRect)rect color:(NSColor *)color radius:(CGFloat)radius {
     SLGlassPanel *panel=[[SLGlassPanel alloc] initWithFrame:rect];panel.radius=radius;panel.fillColor=color;
     [self.uiParent addSubview:panel];
+    if(radius>0)SLSoftShadow(panel,NSInsetRect(panel.bounds,.5,.5),radius,YES);
 }
 
 - (CAAnimationGroup *)pageMotion:(BOOL)entering offset:(CGFloat)offset duration:(CFTimeInterval)duration {
@@ -1062,7 +1084,7 @@ static const CGFloat SLLibraryArtLeading = 13;
     self.libraryEmpty.alignment=NSTextAlignmentCenter;self.libraryEmpty.maximumNumberOfLines=2;self.libraryEmpty.lineBreakMode=NSLineBreakByWordWrapping;self.libraryEmpty.textColor=SLSecondaryText();
 
     self.uiParent=self.gamePage;
-    [self surface:NSMakeRect(16,89,518,543) color:SLTint(0x484145,0.13) radius:16];
+    [self surface:NSMakeRect(16,89,518,543) color:SLGlassTint(0xb4afb5,0.075,0x484145) radius:16];
     self.coverPlaceholder=[self label:@"Обложка Steam" frame:NSMakeRect(40,477,470,24) size:14 bold:NO];
     self.coverPlaceholder.alignment=NSTextAlignmentCenter;self.coverPlaceholder.textColor=SLSecondaryText();
     self.cover=[[SLShadowCover alloc] initWithFrame:NSMakeRect(40,377,470,220)];self.cover.imageFrameStyle=NSImageFrameNone;
@@ -1091,7 +1113,7 @@ static const CGFloat SLLibraryArtLeading = 13;
     self.versionPicker=[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];[self versionPickerPlaceholder];self.versionPicker.target=self;self.versionPicker.action=@selector(selectVersion:);[content addSubview:self.versionPicker];self.versionPicker.hidden=YES;
     self.installPicker=[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];[content addSubview:self.installPicker];self.installPicker.hidden=YES;self.installPicker.target=self;self.installPicker.action=@selector(installChanged:);
     // One footer on the window, outside all page views. Its frame never moves.
-    self.uiParent=content;[self surface:NSMakeRect(0,0,1100,55) color:SLTint(0x25252b,0.25) radius:0];self.uiParent=nil;
+    self.uiParent=content;[self surface:NSMakeRect(0,0,1100,55) color:SLTint(0x25252b,0.20) radius:0];self.uiParent=nil;
     NSBox *footerLine=[[NSBox alloc] initWithFrame:NSMakeRect(0,55,1100,1)];footerLine.boxType=NSBoxSeparator;[content addSubview:footerLine];
     NSTextField *activity=[self label:@"Состояние" frame:NSMakeRect(15,35,1070,17) size:12 bold:YES];activity.textColor=SLSecondaryText();
     self.progress=[[NSProgressIndicator alloc] initWithFrame:NSMakeRect(15,65,1070,12)];self.progress.minValue=0;self.progress.maxValue=100;self.progress.indeterminate=YES;self.progress.displayedWhenStopped=YES;self.progress.hidden=YES;[content addSubview:self.progress];
@@ -1117,7 +1139,7 @@ static const CGFloat SLLibraryArtLeading = 13;
         NSFileManager *fm=[NSFileManager defaultManager];
         if([fm fileExistsAtPath:[self path:@"account.config"]]||[fm fileExistsAtPath:[self path:@"keychain.enabled"]])[self refresh:nil];else [self login:nil];
     }else if(!self.task&&[self read:@"library.json"] && ![[self read:@"library.json"][@"filtered"] boolValue])[self refresh:nil];else if(!self.task)[self scan:nil];[self showCover];
-    [self runtimeLog:@"SteamLegacy 1.0.4 / 6086 Cloud system proxy runtime session started"];
+    [self runtimeLog:@"SteamLegacy 1.0.5 / 6090 streamlined installation runtime session started"];
 }
 - (NSString *)thumbPath:(NSString *)appid {return [[self path:@"Thumbs"] stringByAppendingPathComponent:[appid stringByAppendingString:@".png"]];}
 - (NSImage *)thumbnail:(NSString *)appid {
