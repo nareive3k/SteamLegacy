@@ -90,9 +90,7 @@ def get_rows(client,app):
             name=str(f.filename);size=int(f.file_size);sha=str(f.file_sha).lower();pl=tuple(sorted(str(x).lower() for x in getattr(f,'platforms_to_sync',())))
             need(int(f.appid) in (0,int(app)) and name not in rows and 0<len(name)<=1024 and not any(ord(c)<32 for c in name) and 0<=size<=MAX_BYTES and re.fullmatch('[0-9a-f]{40}',sha),'Cloud: неверные метаданные файла')
             need(len(set(pl))==len(pl) and set(pl)<=PLATFORMS,'Cloud: неизвестные платформы')
-            link=str(f.url)
-            if not link or link.startswith('http://'):
-                link=CloudDownload(client,int(app),name)
+            link=CloudDownload(client,int(app),name,str(f.url))
             rows[name]=((size,sha),pl,link)
         index+=len(r.files)
         if index==total:
@@ -248,6 +246,8 @@ def verify_uploaded(client,http,app,name,data,expected,platforms,guard,fetcher=N
         except ReadbackRetry as e:
             if isinstance(e,TransportReadbackRetry):last_read=str(e)
             continue
+        except Stop as e:
+            raise Stop('Cloud: проверка после PUT — '+str(e).removeprefix('Cloud: ')+' Повторной записи не было.') from None
         need(remote==data,'Cloud: записанные байты не совпадают; повторной отправки не было')
         guard()
         final=revisions(get_rows(client,app))

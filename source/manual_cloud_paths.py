@@ -13,7 +13,7 @@ from unified_cloud import DATA_SUFFIXES, EXTERNAL_DEPOTS, MAX_FILES, MAX_SCAN_EN
 
 SERVICE = {'steam_cloud.dat', 'steam_autocloud.vdf', 'remotecache.vdf'}
 VALID_SUFFIXES = DATA_SUFFIXES | {'', '.savegame', '.sav2', '.prf', '.profile', '.sl2', '.sol',
-    '.esg', '.cloud', '.sfs', '.wld', '.plr', '.rpgsave', '.rmmzsave'}
+    '.esg', '.cloud', '.sfs', '.wld', '.plr', '.rpgsave', '.rmmzsave', '.prfl'}
 BROAD = {'*', '**', '*.*'}
 
 
@@ -100,8 +100,136 @@ def capture_cache(root,home,app,account,folder):
     return dict(expected,pulled_at=j['pulled_at'],rules_hash=j['rules_hash'],masks=masks,cache=result,mirrors=mirrors)
 
 
-def remote_plan(root, home, folder, ufs, rows, base, binding, shipped, *, catalog=None, manifest_loader=None, prior_paths=None, cache_window=None, cache_confirmation=None, cache_baseline=None, prior_entries=None, recover_missing_cache=False, selected=None, budget=None):
+# Explicitly separate SteamLegacy-managed saves from a game's native API
+# objects. This format is for SteamLegacy-to-SteamLegacy, not a promise of
+# compatibility with native Steam Remote Storage.
+LOCAL_NAMESPACE='SteamLegacySavesV1/'
+LOCAL_SAVE_SUFFIXES={'.sav','.save','.savegame','.sav2','.srm','.slot','.state','.rpgsave','.rmmzsave','.esg','.sl2'}
+
+
+def local_save_name(name):
+    try: tokens=parts(name)
+    except ValueError: return False
+    if not (1<=len(tokens)<=14 and len(name)<=900 and all(
+            re.fullmatch(r'[\w .()\-]{1,180}',x) and not x.startswith('.') and
+            not x.casefold().endswith((' ','.','.app','.bundle','.framework')) and len(x.encode())<=255 for x in tokens)):
+        return False
+    suffix=Path(name).suffix.casefold()
+    if suffix in LOCAL_SAVE_SUFFIXES:return True
+    # An uncommon game-specific save extension is evidence only inside a
+    # designated save subdirectory. Executables, .usr, settings etc are out.
+    return bool(re.fullmatch(r'\.[a-z0-9]{1,24}save',suffix) and any(
+        x.casefold() in ('save','saves','savegames','savedgames','saved games') for x in tokens[:-1]))
+
+
+def local_namespace_plan(root,home,folder,rows,base,binding,catalog,locations,latest_play,prior_entries):
+    native={n for n in rows if not n.startswith(LOCAL_NAMESPACE) and Path(n).name.casefold() not in SERVICE}
+    own={n:r for n,r in rows.items() if n.startswith(LOCAL_NAMESPACE)}
+    previous=any(n.startswith(LOCAL_NAMESPACE) for n in prior_entries)
+    if native:
+        need(not own and not previous,'Cloud: штатные файлы и формат SteamLegacy смешаны. Ничего не изменено.')
+        return None
+    # Require exactly one absolute, game-specific external catalogue rule.
+    # Never choose broad install roots, shared home roots, Steam userdata, or
+    # multiple/unknown rules for the independent format.
+    rules=catalog.get(str(binding['app']),[])
+    directory=next(iter(locations)) if len(locations)==1 else None
+    eligible=(directory is not None and locations[directory]=={'**'} and len(rules)==1 and
+              isinstance(rules[0],str) and rules[0].rstrip('/')=='<home>/'+directory.relative_to(home).as_posix()
+              if directory is not None and directory.is_relative_to(home) else False)
+    if not eligible:
+        need(not own and not previous,'Cloud: папка формата SteamLegacy больше не подтверждена.')
+        return None
+    need(not directory.is_relative_to(root) and not directory.is_relative_to(folder),'Cloud: небезопасная папка сохранений.')
+    safe(directory,home)
+    cache=safe(cache_root(home,binding['app'],binding['account']),home)
+    def no_native_cache():
+        # Never seed a second format if this game already has native index or
+        # native cache data. The ordinary Remote Storage route takes priority.
+        meta=safe(cache.parent/'remotecache.vdf',home)
+        if meta.exists():return False
+        safe(cache,home)
+        if cache.exists():
+            if not cache.is_dir():return False
+            with os.scandir(cache) as contents:
+                if next(contents,None) is not None:return False
+        return True
+    if not no_native_cache():
+        need(not own and not previous,'Cloud: появился штатный кэш Steam. Форматы не смешиваются.')
+        return None
+    key=hashlib.sha256(path_key(directory.relative_to(home).as_posix()).encode()).hexdigest()[:24]
+    prefix=LOCAL_NAMESPACE+key+'/'
+    def inventory():
+        safe(directory,home)
+        result={};seen=set();count=total=0
+        if directory.exists():
+            need(directory.is_dir(),'Cloud: папка сохранений изменилась.')
+            for current,dirs,names in os.walk(directory,followlinks=False,onerror=_raise):
+                cur=Path(current);count+=len(dirs)+len(names)
+                need(count<=MAX_SCAN_ENTRIES and len(cur.relative_to(directory).parts)<=14,'Cloud: превышен лимит поиска сохранений.')
+                dirs[:]=[d for d in dirs if not d.startswith('.') and not d.casefold().endswith(('.app','.bundle','.framework'))]
+                for d in dirs:need(not (cur/d).is_symlink(),'Cloud: ссылка внутри папки сохранений.')
+                for n in names:
+                    p=cur/n;relative=p.relative_to(directory).as_posix()
+                    if not local_save_name(relative):continue
+                    k=path_key(relative);p=safe(p,home);a=p.lstat()
+                    need(stat.S_ISREG(a.st_mode) and a.st_nlink==1 and 0<a.st_size<=16*1024*1024 and k not in seen,
+                         'Cloud: небезопасный, пустой, слишком большой или неоднозначный файл сохранения.')
+                    total+=a.st_size
+                    need(total<=MAX_TOTAL and len(result)<MAX_FILES,'Cloud: превышен лимит местных сохранений.')
+                    seen.add(k);result[prefix+relative]=(a.st_dev,a.st_ino,a.st_size,a.st_mtime_ns,a.st_ctime_ns)
+        return result
+    initial=inventory()
+    if not initial and not own and not previous:return None
+    need(set(base)<=set(own),'Cloud: исчезли ранее подтверждённые облачные сохранения SteamLegacy.')
+    names=set(initial)|set(own)
+    need(len(names)<=MAX_FILES and len({path_key(n) for n in names})==len(names),'Cloud: конфликт имён сохранений.')
+    paths={};actions={};policies={};conflicts={};skipped={n:'служебный файл' for n in rows if n not in own}
+    window=latest_play() if latest_play else None
+    for n in sorted(names):
+        need(n.startswith(prefix) and local_save_name(n[len(prefix):]),'Cloud: неподтверждённое имя или папка формата SteamLegacy.')
+        p=safe(directory/n[len(prefix):],home);row=own.get(n);prior=prior_entries.get(n,{})
+        remote=row[0] if row else None
+        need(not row or row[1]==('macos',),'Cloud: неизвестная платформа формата SteamLegacy.')
+        l=local_rev(p)
+        need((l is not None)==(n in initial),'Cloud: местный слот изменился при проверке.')
+        old=tuple(base[n]) if n in base else None
+        if l is not None and remote!=l and (row is None or old==remote):
+            bound=(prior.get('path')==str(p) and prior.get('rev')==list(l) and prior.get('digest')==hashlib.sha256(read(p,home)).hexdigest())
+            # Timestamp permits only clearly save-like files in the exact
+            # catalogue location and the last authenticated closed session.
+            # A prior durable intent permits resumption, not arbitrary files.
+            mtime=initial[n][3]/1e9
+            need(bound or (window and window[0]-2<=mtime<=window[1]+2),
+                 'Cloud: найден сохранённый слот без подтверждённого запуска. Сыграй, сохранись и закрой игру.')
+        paths[n]=p;policies[n]=('macos',)
+        if l is None:actions[n]=('download',None,remote)
+        elif l==remote:actions[n]=('equal',l,remote)
+        elif remote is None or remote==old:actions[n]=('upload',l,remote)
+        else:conflicts[n]=(l,remote)
+    # During create-only restore the inventory will grow by our verified
+    # publications; the existing sync engine protects each destination.
+    restoring=any(a=='download' for a,_,_ in actions.values())
+    def unchanged():
+        need(no_native_cache(),'Cloud: появился штатный кэш Steam. Отправка остановлена.')
+        if not restoring:need(inventory()==initial,'Cloud: местный набор сохранений изменился.')
+    unchanged()
+    rules_hash=hashlib.sha256(json.dumps(['steamlegacy-local-save-v1',str(directory)]).encode()).hexdigest()
+    legacy_hash=hashlib.sha256(json.dumps([str(directory),['**'],'remote-catalog-v1']).encode()).hexdigest()
+    return dict(paths=paths,actions=actions,policies=policies,conflicts=conflicts,skipped=skipped,
+                rules_hash=rules_hash,legacy_empty_rules_hash=legacy_hash,storage_mode='steamlegacy',cache_guard=unchanged)
+
+
+def remote_plan(root, home, folder, ufs, rows, base, binding, shipped, *, catalog=None, manifest_loader=None, prior_paths=None, cache_window=None, cache_confirmation=None, cache_baseline=None, prior_entries=None, recover_missing_cache=False, selected=None, budget=None, latest_play=None):
     """Restore only to a unique game directory; the Steam cache is read-only."""
+    app = binding['app']
+    if catalog is None:
+        catalog = catalog_api.load(root)
+    locations = catalog_api.locations(catalog, app, folder, home)
+    if selected is None:
+        if any(n.startswith(LOCAL_NAMESPACE) for n in rows) or any(str(ufs.get(k,'' )).isdigit() and int(ufs[k])>0 for k in ('quota','maxnumfiles')):
+            pilot=local_namespace_plan(root,home,folder,rows,base,binding,catalog,locations,latest_play,prior_entries or {})
+            if pilot is not None:return pilot
     skipped, candidates = {}, {}
     for name, row in rows.items():
         if Path(name).name.casefold() in SERVICE:
@@ -117,15 +245,24 @@ def remote_plan(root, home, folder, ufs, rows, base, binding, shipped, *, catalo
         if skipped and any(v != 'служебный файл' for v in skipped.values()):
             raise Stop('Cloud: в Steam нет подтверждённых сохранений для macOS.')
         raise Stop('Cloud: Steam не подтвердил облачное хранилище для этой игры.')
-    app = binding['app']
     need(isinstance(shipped, (set, frozenset)) and bool(shipped), 'Cloud: отсутствуют сведения о файлах игры.')
     external = shipped == EXTERNAL_DEPOTS
-    if catalog is None:
-        catalog = catalog_api.load(root)
-    locations = catalog_api.locations(catalog, app, folder, home)
     # Match each remote name, not merely a folder that matches the entire list.
     # A second folder matching even one of the files makes that file ambiguous.
     if selected is None:
+        cache_scope='<root>/userdata/<storeUserId>/'+str(app)
+        rules=catalog.get(str(app),[])
+        # A whole-app userdata rule describes this application's Steam-owned
+        # storage, NOT a writable directory. Only read the exact remote subtree.
+        # Reject mixed/unrecognized rules rather than expanding their scope.
+        if (not locations and isinstance(rules,list) and rules and
+            len(rules)<=catalog_api.MAX_RULES and
+            all(isinstance(x,str) and (x.rstrip('/') in (cache_scope,cache_scope+'/remote')
+                or x.startswith(cache_scope+'/remote/')) for x in rules)):
+            whole=any(x.rstrip('/')==cache_scope for x in rules)
+            masks=['**'] if whole else catalog_api.remote_masks(catalog,app)
+            if masks:
+                return cache_only_plan(home,binding,rows,candidates,base,skipped,masks,latest_play,prior_entries or {})
         if not locations and catalog_api.remote_masks(catalog,app):
             raise Stop('Cloud: известен только кэш Steam, а папка сохранений игры не подтверждена. Используй штатную синхронизацию Steam для этой игры.')
         assigned={}
@@ -221,6 +358,124 @@ def remote_plan(root, home, folder, ufs, rows, base, binding, shipped, *, catalo
     need(set(base) <= candidates.keys(), 'Cloud: в облаке исчезли ранее подтверждённые файлы.')
     return dict(paths=paths, actions=actions, policies=policies, conflicts=conflicts, skipped=skipped, rules_hash=rules, review=review, approved_digest=approved_digest, rebound=rebound, shadows=shadows, recovery=recovery, mirrors=mirrors, adopted=adopted, cache_replacements=cache_replacements,
                 cache_checks=cache_checks(home,binding,catalog,candidates))
+
+def cache_only_plan(home,binding,rows,candidates,base,skipped,masks,latest_play,prior_entries):
+    """Upload/verify a Steam-owned cache without ever writing into it.
+
+    Only account/AppID-bound remote files indexed by Steam itself, no loose
+    files or sibling userdata. Existing remote platform masks are preserved;
+    initial new files need an exact native metadata digest and a recent Play.
+    Cloud-only restores are explicitly blocked: Steam owns its local cache.
+    """
+    import vdf
+    directory=safe(cache_root(home,binding['app'],binding['account']),home)
+    metadata=safe(directory.parent/'remotecache.vdf',home)
+    if not directory.is_dir():
+        raise Stop('Cloud: папка remote ещё не создана Steam. Сыграй и сохранись; восстановление кэша требует Steam.')
+    need(metadata.is_file(),'Cloud: Steam не подтвердил список файлов remote.')
+    raw=read(metadata,home)
+    try:
+        index=vdf.loads(raw.decode('utf-8-sig'),mapper=vdf.VDFDict,merge_duplicate_keys=False)
+        top=list(index.items())
+        need(len(top)==1 and top[0][0]==str(binding['app']) and isinstance(top[0][1],vdf.VDFDict),
+             'Cloud: remotecache относится к другой игре.')
+        entries={};canonical=set()
+        for name,value in top[0][1].items():
+            if Path(name).name.casefold() in SERVICE:continue
+            if not isinstance(value,vdf.VDFDict):continue
+            key=path_key(name)
+            need(key not in canonical,'Cloud: неоднозначный индекс Steam remote.')
+            canonical.add(key);fields={}
+            for k,v in value.items():
+                k=k.casefold()
+                need(k not in fields,'Cloud: неоднозначные поля Steam remote.')
+                fields[k]=v
+            if fields.get('root')!='0':continue
+            if fields.get('persiststate','0')!='0':continue
+            entries[name]=fields
+    except (UnicodeError,ValueError,SyntaxError,KeyError,AttributeError,TypeError):
+        raise Stop('Cloud: индекс Steam remote не удалось проверить.') from None
+    def inventory():
+        safe(directory,home)
+        need(directory.is_dir(),'Cloud: папка Steam remote изменилась.')
+        result={};seen=set();count=0;total=0
+        for current,dirs,names in os.walk(directory,followlinks=False,onerror=_raise):
+            count+=len(dirs)+len(names)
+            need(count<=MAX_SCAN_ENTRIES,'Cloud: превышен лимит проверки Steam remote.')
+            cur=Path(current)
+            need(len(cur.relative_to(directory).parts)<=16,'Cloud: слишком глубокая папка remote.')
+            for d in dirs:
+                need(not (cur/d).is_symlink() and not d.startswith('.'),'Cloud: небезопасная папка Steam remote.')
+            for file in names:
+                if file.casefold() in SERVICE:continue
+                p=safe(cur/file,home);name=p.relative_to(directory).as_posix()
+                need(valid(name) and any(catalog_api.matches_mask(name,m) for m in masks),
+                     'Cloud: в Steam remote есть неподтверждённое имя. Ничего не отправлено.')
+                a=p.lstat();key=path_key(name)
+                need(stat.S_ISREG(a.st_mode) and a.st_nlink==1 and 0<=a.st_size<=16*1024*1024 and key not in seen,
+                     'Cloud: небезопасный или неоднозначный файл Steam remote.')
+                total+=a.st_size
+                need(total<=MAX_TOTAL and len(result)<MAX_FILES,'Cloud: превышен лимит чтения Steam remote.')
+                seen.add(key);result[name]=(a.st_dev,a.st_ino,a.st_size,a.st_mtime_ns,a.st_ctime_ns)
+        return result
+    initial=inventory()
+    def unchanged():
+        need(read(metadata,home)==raw and inventory()==initial,
+             'Cloud: кэш или индекс Steam изменился во время проверки. Отправка остановлена.')
+    need(not (set(candidates)-set(initial)),
+         'Cloud: отсутствует местная копия в Steam remote. Восстановление требует штатной синхронизации Steam; ничего не записано.')
+    need(set(base)<=set(candidates),'Cloud: в облаке исчезли ранее подтверждённые файлы.')
+    need(len({path_key(n) for n in set(initial)|set(rows)})==len(set(initial)|set(rows)),
+         'Cloud: конфликт имён Steam remote.')
+    paths={};actions={};policies={};conflicts={}
+    window=latest_play() if latest_play else None
+    for name in sorted(initial):
+        if name in skipped:continue
+        need(name in entries,'Cloud: файл Steam remote отсутствует в подтверждённом индексе.')
+        p=safe(directory/name,home)
+        data=read(p,home);local=sig(data)
+        old=tuple(base[name]) if name in base else None
+        row=candidates.get(name)
+        remote,platforms=(row[0],row[1]) if row else (None,('macos',))
+        if row is None:
+            # Preserve a known native platform mask for new Remote Storage
+            # objects. A missing mask is not permission to assume "all".
+            native_mask=entries[name].get('platformstosync2')
+            if native_mask is not None:
+                need(isinstance(native_mask,str) and re.fullmatch(r'-1|[0-9]{1,10}',native_mask),
+                     'Cloud: не подтверждены платформы нового файла Steam remote.')
+                mask=int(native_mask)
+                if mask in (-1,0xffffffff):platforms=('all',)
+                else:
+                    desktop={1:'windows',2:'macos',8:'linux'}
+                    need(mask&2 and not mask&~sum(desktop),
+                         'Cloud: новый файл Steam remote предназначен для неизвестной платформы.')
+                    platforms=tuple(sorted(v for bit,v in desktop.items() if mask&bit))
+        if remote!=local:
+            # A different cached revision is only eligible if observed in an
+            # authenticated completed play session. A durable earlier intent
+            # may be resumed by its already bound file digest and path.
+            mtime=initial[name][3]/1e9
+            prior=prior_entries.get(name,{})
+            bound=(prior.get('path')==str(p) and prior.get('rev')==list(local)
+                   and prior.get('digest')==hashlib.sha256(data).hexdigest())
+            need(bound or (window and window[0]<=mtime<=window[1]),
+                 'Cloud: сохранись в игре и выйди через SteamLegacy; актуальный файл remote не подтверждён.')
+            if row is None:
+                # A brand-new cloud object must also be exactly indexed by
+                # Steam; do not infer a new object from a broad userdata rule.
+                fields=entries[name]
+                need(str(fields.get('size',''))==str(local[0]) and
+                     str(fields.get('sha','')).lower()==local[1],
+                     'Cloud: новый файл ещё не подтверждён индексом Steam remote.')
+        paths[name]=p;policies[name]=platforms
+        if remote==local:actions[name]=('equal',local,remote)
+        elif remote is None or remote==old:actions[name]=('upload',local,remote)
+        else:conflicts[name]=(local,remote)
+    unchanged()
+    rules=hashlib.sha256(json.dumps(['steam-remote-read-only-v1',str(directory),sorted(masks)]).encode()).hexdigest()
+    return dict(paths=paths,actions=actions,policies=policies,conflicts=conflicts,skipped=skipped,
+                rules_hash=rules,cache_guard=unchanged,cache_only=True)
 
 def add_cache(home,binding,cache_masks,directory,folder,masks,shipped,rows,candidates,
               paths,actions,policies,conflicts,local_names,prior_paths,cache_window,confirmation,cache_baseline,prior_entries,rebound,shadows,recovery,recover_missing_cache,mirrors,adopted,cache_replacements):

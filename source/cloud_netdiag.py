@@ -45,5 +45,6 @@ def host_marker(url):
 class TransportReadbackRetry(ReadbackRetry):
     """A read-only status generated solely from safe fixed labels."""
     def __init__(self,url,error=None,status=None):
+        self.status=status
         reason=('HTTP '+str(status)) if isinstance(status,int) and 100<=status<=599 else failure_reason(error)
         super().__init__('Cloud: HTTPS GET '+host_marker(url)+' — '+reason+'.')

@@ -249,10 +249,12 @@ def registered(root,home,app,steamid,reader=load_vdf):
     d=field(reader(acf),'AppState',{})
     need(str(field(d,'appid'))==app,'Steam: другой AppID')
     selected=selected_branch(d,'UserConfig')
-    branch=data.get('branch','public') if data else selected
-    need(selected==branch,'Steam: выбрана другая ветка. Требуется '+branch+'; запуск остановлен')
+    branch=selected
+    # Steam owns the installed branch. A stale SteamLegacy preparation record
+    # cannot override an officially completed installation or branch update.
+    # A branch merely selected but not mounted remains blocked.
     if field(d,'MountedConfig') is not None:
-        need(selected_branch(d,'MountedConfig')==branch,'Steam: смонтирована другая ветка; запуск остановлен')
+        need(selected_branch(d,'MountedConfig')==branch,'Steam: дождись установки выбранной ветки; пока смонтирована другая')
     need(str(field(d,'StateFlags'))=='4','Steam ещё не завершил установку / требует обновления')
     dest=acf.parent/'common'/safe_component(field(d,'installdir'))
     need(dest.is_dir() and not dest.is_symlink(),'Steam: не найдена папка установленной игры')
@@ -271,13 +273,16 @@ def registered(root,home,app,steamid,reader=load_vdf):
         return dict(schema=1,app=app,steamid=steamid,folder=str(dest),source=str(dest),
                     pairs=actual,branch=branch,external=True)
     need(dest.resolve()==Path(data['folder']).resolve(),'Steam зарегистрировал другую папку')
-    if actual!=data['pairs']:
-        expected=data['pairs'];missing=set(expected)-set(actual);extra=set(actual)-set(expected)
-        changed={k for k in set(expected)&set(actual) if expected[k]!=actual[k]}
-        raise Stop('Steam изменил набор манифестов; запуск остановлен. '
-                   'Ветка: '+branch+'; отсутствуют: '+str(len(missing))+
-                   '; дополнительные: '+str(len(extra))+'; изменены: '+str(len(changed))+
-                   '. Требуется повторная проверка установленной сборки; ACF не изменён.')
+    if actual!=data['pairs'] or branch!=data.get('branch','public'):
+        need(str(field(d,'LastOwner'))==steamid,'Steam: обновлённая регистрация не подтверждена для этого аккаунта')
+        need(acf.parent==steam_base(home)/'steamapps' and not any(p.is_symlink() for p in (dest,*dest.parents)),
+             'Steam: требуется установка в основной библиотеке без ссылок')
+        for area in ('downloading','temp'):
+            need(not os.path.lexists(acf.parent/area/app),'Steam ещё устанавливает или обновляет игру')
+        # Treat the currently registered official build as external; Cloud
+        # must re-resolve its actual depot manifests, never trust the old job.
+        # No writes to ACF, no marker rewrite, no direct executable launch.
+        return dict(data,pairs=actual,branch=branch,external=True)
     return data
 
 def launch(root,home,app,steamid,steam_app,running,reader=load_vdf):

@@ -474,6 +474,10 @@ static const CGFloat SLLibraryArtLeading = 13;
 @property (nonatomic,strong) NSTimer *registrationTimer;
 @property (nonatomic,strong) NSString *registrationApp;
 @property (nonatomic) NSTimeInterval registrationDeadline;
+@property (nonatomic,strong) NSTimer *removalTimer;
+@property (nonatomic,strong) NSDictionary *removalRequest;
+@property (nonatomic) NSTimeInterval removalDeadline;
+@property (nonatomic) NSInteger removalReadyCount;
 - (void)watchRegistration:(NSString *)app;
 - (BOOL)registrationReady:(NSString *)app;
 - (void)pollRegistration:(NSTimer *)timer;
@@ -1064,7 +1068,7 @@ static const CGFloat SLLibraryArtLeading = 13;
     SLSoftShadow(self.libraryFilter,SLLibraryControlRect(self.libraryFilter),8,NO);
     NSScrollView *scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(24,89,1052,388)];scroll.hasVerticalScroller=YES;scroll.borderType=NSNoBorder;scroll.autohidesScrollers=YES;
     scroll.drawsBackground=NO;scroll.contentView.drawsBackground=NO;SLLibraryCorners(scroll,18,YES);
-    self.table=[[SLLibraryTable alloc] initWithFrame:scroll.bounds];self.table.dataSource=self;self.table.delegate=self;self.table.target=self;self.table.action=@selector(openGameCard:);self.table.usesAlternatingRowBackgroundColors=NO;self.table.backgroundColor=[NSColor clearColor];self.table.gridStyleMask=0;self.table.columnAutoresizingStyle=NSTableViewNoColumnAutoresizing;self.table.accessibilityLabel=@"Игры";self.compact=[[NSUserDefaults standardUserDefaults] boolForKey:@"CompactList"];self.table.rowHeight=self.compact?36:62; NSMenu *context=[NSMenu new]; for(NSArray *pair in @[@[@"Играть",@"contextPlay:"],@[@"Скачать другую сборку…",@"contextDownload:"],@[@"Открыть папку",@"contextFolder:"],@[@"Совместимость и требования…",@"contextProbe:"],@[@"Восстановить файлы (SHA-1)",@"contextRepair:"],@[@"Расширенные настройки…",@"contextAdvanced:"],@[@"Скрыть / показать игру",@"contextHide:"],@[@"В избранное / убрать",@"contextFavorite:"],@[@"В очередь загрузок",@"contextEnqueue:"],@[@"Удалить локальную копию…",@"contextDelete:"]]){NSMenuItem *it=[[NSMenuItem alloc] initWithTitle:pair[0] action:NSSelectorFromString(pair[1]) keyEquivalent:@""];it.target=self;[context addItem:it];}self.table.menu=context;
+    self.table=[[SLLibraryTable alloc] initWithFrame:scroll.bounds];self.table.dataSource=self;self.table.delegate=self;self.table.target=self;self.table.action=@selector(openGameCard:);self.table.usesAlternatingRowBackgroundColors=NO;self.table.backgroundColor=[NSColor clearColor];self.table.gridStyleMask=0;self.table.columnAutoresizingStyle=NSTableViewNoColumnAutoresizing;self.table.accessibilityLabel=@"Игры";self.compact=[[NSUserDefaults standardUserDefaults] boolForKey:@"CompactList"];self.table.rowHeight=self.compact?36:62; NSMenu *context=[NSMenu new]; for(NSArray *pair in @[@[@"Играть",@"contextPlay:"],@[@"Скачать другую сборку…",@"contextDownload:"],@[@"Открыть папку",@"contextFolder:"],@[@"Совместимость и требования…",@"contextProbe:"],@[@"Восстановить файлы (SHA-1)",@"contextRepair:"],@[@"Расширенные настройки…",@"contextAdvanced:"],@[@"Скрыть / показать игру",@"contextHide:"],@[@"В избранное / убрать",@"contextFavorite:"],@[@"В очередь загрузок",@"contextEnqueue:"],@[@"Удалить",@"contextDelete:"]]){NSMenuItem *it=[[NSMenuItem alloc] initWithTitle:pair[0] action:NSSelectorFromString(pair[1]) keyEquivalent:@""];it.target=self;[context addItem:it];}self.table.menu=context;
     for(NSArray *c in @[@[@"name",@"Игра",@625],@[@"installed",@"Установка",@190],@[@"os",@"ОС",@206]]){NSTableColumn *col=[[NSTableColumn alloc] initWithIdentifier:c[0]];col.title=c[1];col.width=[c[2] doubleValue];col.sortDescriptorPrototype=[NSSortDescriptor sortDescriptorWithKey:c[0] ascending:YES];[self.table addTableColumn:col];}
     self.table.headerView=nil;
     self.table.allowsColumnReordering=NO;self.table.allowsColumnResizing=NO;
@@ -1139,7 +1143,7 @@ static const CGFloat SLLibraryArtLeading = 13;
         NSFileManager *fm=[NSFileManager defaultManager];
         if([fm fileExistsAtPath:[self path:@"account.config"]]||[fm fileExistsAtPath:[self path:@"keychain.enabled"]])[self refresh:nil];else [self login:nil];
     }else if(!self.task&&[self read:@"library.json"] && ![[self read:@"library.json"][@"filtered"] boolValue])[self refresh:nil];else if(!self.task)[self scan:nil];[self showCover];
-    [self runtimeLog:@"SteamLegacy 1.0.5 / 6090 streamlined installation runtime session started"];
+    [self runtimeLog:@"SteamLegacy 1.0.6 / 6096 catalog save namespace runtime session started"];
 }
 - (NSString *)thumbPath:(NSString *)appid {return [[self path:@"Thumbs"] stringByAppendingPathComponent:[appid stringByAppendingString:@".png"]];}
 - (NSImage *)thumbnail:(NSString *)appid {
@@ -1281,6 +1285,9 @@ static const CGFloat SLLibraryArtLeading = 13;
     if([self isGameRunning:self.appID.stringValue]){self.downloadButton.title=@"Игра запущена";self.downloadButton.enabled=NO;}
     if([[self accountKey] isEqualToString:@"local"]){self.downloadButton.title=@"Войти";self.downloadButton.enabled=!self.task&&!self.profileRestartPending;}
     self.downloadButton.toolTip=[self.downloadButton.title isEqualToString:@"Играть"]?@"Запустить игру через Steam, не синхронизируя сохранения.":self.downloadButton.title;
+    if([self.removalRequest[@"app"] isEqual:self.appID.stringValue]){
+        self.downloadButton.title=@"Удаление…";self.downloadButton.enabled=NO;
+    }
     self.cloudButton.hidden=!ready;
     [self.downloadButton setNeedsDisplay:YES];
     [self updateCloudStatus];[self updateNavigation];
@@ -1534,19 +1541,94 @@ static const CGFloat SLLibraryArtLeading = 13;
 }
 - (BOOL)contextSelect {NSInteger r=self.table.clickedRow;if(r<0||r>=self.games.count||![self tableView:self.table shouldSelectRow:r])return NO;[self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:r] byExtendingSelection:NO];return [self.appID.stringValue isEqualToString:self.games[r][@"appid"]];}
 - (void)contextPlay:(id)s{if(![self contextSelect])return;[self play:nil];}
-- (void)contextDownload:(id)s{if(![self contextSelect])return;[self download:nil];}
+- (void)contextDownload:(id)s{
+    if(![self contextSelect])return;
+    if([self nativeBridgeHasApp:self.appID.stringValue]||[self selectedInstall]){
+        self.statusLabel.stringValue=@"Сначала удали установленную игру через «Удалить». Затем выбери версию в меню игры.";
+        return;
+    }
+    [self chooseVersion:nil];
+}
 - (void)contextFolder:(id)s{if(![self contextSelect])return;[self openGames:nil];}
 - (void)contextProbe:(id)s{if(![self contextSelect])return;[self compatInfo:nil];}
 - (void)contextRepair:(id)s{if(![self contextSelect])return;[self repair:nil];}
 - (void)contextAdvanced:(id)s{if(![self contextSelect])return;[self advanced:nil];}
 - (void)contextHide:(id)s{if(![self contextSelect])return;NSString *app=self.appID.stringValue;BOOL hidden=self.hiddenGames[app]?[self.hiddenGames[app] boolValue]:(self.libraryFilter.indexOfSelectedItem==3);self.hiddenGames[app]=@(!hidden);[[NSUserDefaults standardUserDefaults] setObject:self.hiddenGames forKey:@"HiddenGames"];[self filter:nil];}
 - (void)contextDelete:(id)s{if(![self contextSelect])return;[self deleteGame:nil];}
+- (void)stopRemovalWatch {
+    [self.removalTimer invalidate];self.removalTimer=nil;self.removalRequest=nil;self.removalReadyCount=0;
+}
 - (void)deleteGame:(id)s {
-    if(self.task.isRunning||[self hasTrackedGames]){self.statusLabel.stringValue=@"Останови загрузку и закрой игры.";return;}NSDictionary *r=[self selectedInstall];NSString *folder=r[@"folder"];if(!folder||![r[@"kind"] isEqualToString:@"managed"]){self.statusLabel.stringValue=@"Удаление внешних копий Steam запрещено.";return;}
-    NSURL *url=[NSURL fileURLWithPath:folder];NSString *real=url.URLByResolvingSymlinksInPath.path;NSString *parent=[NSURL fileURLWithPath:[self path:@"Games"]].URLByResolvingSymlinksInPath.path;if(![real isEqualToString:folder]||![[real stringByDeletingLastPathComponent] isEqualToString:parent]||[[real lastPathComponent] rangeOfString:@"^[0-9]+-" options:NSRegularExpressionSearch].location==NSNotFound)return;
-    unsigned long long bytes=0;NSDirectoryEnumerator *en=[[NSFileManager defaultManager] enumeratorAtURL:url includingPropertiesForKeys:@[NSURLFileAllocatedSizeKey,NSURLIsRegularFileKey] options:0 errorHandler:nil];for(NSURL *f in en){NSNumber *regular=nil,*size=nil;[f getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil];if(regular.boolValue){[f getResourceValue:&size forKey:NSURLFileAllocatedSizeKey error:nil];bytes+=size.unsignedLongLongValue;}}
-    NSAlert *a=[NSAlert new];a.messageText=@"Удалить игру?";a.informativeText=[NSString stringWithFormat:@"%@\nЗанимает примерно %.1f МиБ. Локальные сохранения внутри этой папки также попадут в Корзину. Место освободится после её очистки. Лицензия Steam останется.",folder,bytes/1048576.0];[a addButtonWithTitle:@"Отмена"];[a addButtonWithTitle:@"Удалить"];if([a runModal]!=NSAlertSecondButtonReturn)return;
-    NSError *error=nil;if(![[NSFileManager defaultManager] trashItemAtURL:url resultingItemURL:nil error:&error]){self.statusLabel.stringValue=error.localizedDescription?:@"Не удалось переместить в Корзину.";return;}[self scan:nil];
+    if(self.task||self.pendingPrepared||self.deferredPlayArgs||self.autoResumeFolder||self.profileRestartPending||[self hasTrackedGames]){
+        self.statusLabel.stringValue=@"Дождись завершения операций и закрой игры.";return;
+    }
+    if(![self validApp]||[[self accountKey] isEqualToString:@"local"])return;
+    if(self.removalRequest){[self stopRemovalWatch];}
+    NSDictionary *r=[self selectedInstall];NSString *app=self.appID.stringValue,*account=[self accountKey];
+    NSString *folder=[r[@"folder"] isKindOfClass:[NSString class]]?r[@"folder"]:@"";
+    if(!folder.length&&![self nativeBridgeHasApp:app]){
+        NSDictionary *registry=[self read:@"native-bridge.json"];
+        NSDictionary *old=[registry[@"schema"] integerValue]==1?registry:registry[@"games"][app];
+        if([old[@"app"] isEqual:app]&&[old[@"folder"] isKindOfClass:[NSString class]])folder=old[@"folder"];
+        else {self.statusLabel.stringValue=@"Игра не установлена.";return;}
+    }
+    [self cancelPreviewTimer];
+    NSAlert *a=[NSAlert new];a.alertStyle=NSAlertStyleWarning;
+    a.messageText=@"Удалить игру?";
+    a.informativeText=[NSString stringWithFormat:@"%@\nЛицензия и облачные файлы останутся. Steam удалит установленную игру. Сейвы внутри папки игры Steam тоже может удалить; если они важны, сначала сохрани их отдельно. Оставшиеся файлы папки будут перемещены в Корзину.",[self downloadName:app]];
+    [a addButtonWithTitle:@"Отмена"];[a addButtonWithTitle:@"Удалить"];
+    if([a runModal]!=NSAlertSecondButtonReturn)return;
+    if(self.task||[self hasTrackedGames]||![app isEqualToString:self.appID.stringValue]||![account isEqualToString:[self accountKey]])return;
+    [self start:@[@"native_delete_prepare",app,folder]];
+}
+- (void)beginRemoval:(NSDictionary *)st {
+    NSDictionary *r=[st[@"removal"] isKindOfClass:[NSDictionary class]]?st[@"removal"]:nil;
+    NSString *app=[r[@"app"] isKindOfClass:[NSString class]]?r[@"app"]:nil,*token=[r[@"token"] isKindOfClass:[NSString class]]?r[@"token"]:nil;
+    if(!app.length||token.length!=64||![app isEqualToString:self.appID.stringValue]||
+       ![r[@"account"] isEqual:[self accountKey]]||self.task||[self hasTrackedGames])return;
+    if([r[@"mode"] isEqualToString:@"local"]){
+        [self start:@[@"native_delete_finish",app,token]];return;
+    }
+    if(![r[@"mode"] isEqualToString:@"steam"])return;
+    NSURL *steam=[self officialSteamURL],*request=[NSURL URLWithString:[@"steam://uninstall/" stringByAppendingString:app]];
+    NSURL *handler=[[NSWorkspace sharedWorkspace] URLForApplicationToOpenURL:request];
+    NSString *innerPath=[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Steam/Steam.AppBundle/Steam"];
+    NSString *resolved=handler.URLByResolvingSymlinksInPath.path;
+    BOOL trusted=resolved&&([steam.URLByResolvingSymlinksInPath.path isEqualToString:resolved]||
+        [[[NSURL fileURLWithPath:innerPath] URLByResolvingSymlinksInPath].path isEqualToString:resolved]);
+    if(!steam||!trusted||![self referenceLaunchAllowed:steam]){
+        self.statusLabel.stringValue=@"Открой проверенный Steam и удали игру в библиотеке: Управление → Удалить.";return;
+    }
+    [self.registrationTimer invalidate];self.registrationTimer=nil;self.registrationApp=nil;
+    self.startupHideDeadline=0;[self showOfficialSteam:nil];
+    if(![[NSWorkspace sharedWorkspace] openURL:request]){
+        self.statusLabel.stringValue=@"Не открылось удаление. В Steam: Управление → Удалить.";return;
+    }
+    self.removalRequest=r;self.removalReadyCount=0;
+    self.removalDeadline=[NSProcessInfo processInfo].systemUptime+180;
+    self.removalTimer=[NSTimer scheduledTimerWithTimeInterval:5 target:self selector:@selector(pollRemoval:) userInfo:nil repeats:YES];
+    self.statusLabel.stringValue=@"Подтверди удаление выбранной игры в Steam. Ожидаю завершения…";[self updateAction];
+}
+- (void)pollRemoval:(NSTimer *)timer {
+    NSDictionary *r=self.removalRequest;
+    if(!r||[NSProcessInfo processInfo].systemUptime>=self.removalDeadline||
+       ![r[@"account"] isEqual:[self accountKey]]){
+        [self stopRemovalWatch];self.statusLabel.stringValue=@"Удаление не подтверждено. Проверь игру в Steam и при необходимости нажми «Удалить» снова.";
+        [self updateAction];return;
+    }
+    if(self.task||[self hasTrackedGames]||self.pendingPrepared||self.profileRestartPending)return;
+    NSString *script=[[NSBundle mainBundle] pathForResource:@"game_removal" ofType:@"pyc"];
+    if(!script){[self stopRemovalWatch];return;}
+    NSTask *task=[NSTask new];task.launchPath=self.python;task.arguments=@[script,@"--ready",r[@"app"],r[@"token"]];
+    NSPipe *out=[NSPipe pipe];task.standardOutput=out;task.standardError=[NSFileHandle fileHandleWithNullDevice];task.standardInput=[NSFileHandle fileHandleWithNullDevice];
+    BOOL ready=NO;
+    @try{[task launch];NSData *d=[[out fileHandleForReading] readDataToEndOfFile];[task waitUntilExit];
+        NSString *answer=[[[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        ready=task.terminationStatus==0&&[answer isEqualToString:@"READY"];}@catch(NSException *e){}
+    self.removalReadyCount=ready?self.removalReadyCount+1:0;
+    if(self.removalReadyCount>=2){
+        [self stopRemovalWatch];[self start:@[@"native_delete_finish",r[@"app"],r[@"token"]]];
+    }
 }
 - (void)confirmPlan:(NSDictionary *)plan {
     if([plan[@"state"] isEqualToString:@"bad"]||![plan[@"pairs"] count]){self.queueActive=NO;self.statusLabel.stringValue=plan[@"reason"]?:@"Не найдено проверенного плана загрузки.";return;}
@@ -1559,6 +1641,10 @@ static const CGFloat SLLibraryArtLeading = 13;
 }
 - (void)download:(id)s {
     if(![self validApp])return;
+    if([self.removalRequest[@"app"] isEqual:self.appID.stringValue]){
+        self.statusLabel.stringValue=@"Дождись удаления игры.";return;}
+    if([self nativeBridgeHasApp:self.appID.stringValue]||[self selectedInstall]){
+        self.queueActive=NO;self.statusLabel.stringValue=@"Сначала удали установленную игру, затем скачай другую версию.";return;}
     if(self.task){if([self isTransfer]&&![self.activeApp isEqualToString:self.appID.stringValue]){[self enqueue:nil];self.queueActive=YES;}return;}
     [self cancelPreviewTimer];NSDictionary *plan=[self cachedPlan];
     if(plan){[self confirmPlan:plan];return;}
@@ -1614,8 +1700,10 @@ static const CGFloat SLLibraryArtLeading = 13;
 - (BOOL)nativeBridgeHasApp:(NSString *)app {
     NSDictionary *d=[self read:@"native-bridge.json"];
     if(!app.length)return NO;
-    if([d[@"schema"] integerValue]==1&&[d[@"app"] isEqual:app])return YES;
-    if([d[@"schema"] integerValue]==2&&[d[@"games"] isKindOfClass:[NSDictionary class]]&&d[@"games"][app])return YES;
+    NSDictionary *record=nil;
+    if([d[@"schema"] integerValue]==1&&[d[@"app"] isEqual:app])record=d;
+    if([d[@"schema"] integerValue]==2&&[d[@"games"] isKindOfClass:[NSDictionary class]])record=d[@"games"][app];
+    if([record[@"folder"] isKindOfClass:[NSString class]]&&[[NSFileManager defaultManager] fileExistsAtPath:record[@"folder"]])return YES;
     // The local scan is only a hint. Python checks the ACF and owner anew.
     for(NSDictionary *row in self.installs)
         if([row[@"kind"] isEqual:@"steam"]&&[row[@"appid"] isEqual:app])return YES;
@@ -1643,6 +1731,7 @@ static const CGFloat SLLibraryArtLeading = 13;
     [self start:@[@"native_launch",app,url.path,intent]];
 }
 - (void)nativeBridgeLaunch:(id)sender {
+    if([self.removalRequest[@"app"] isEqual:self.appID.stringValue]){self.statusLabel.stringValue=@"Дождись удаления игры.";return;}
     if([self isGameRunning:self.appID.stringValue]){self.statusLabel.stringValue=@"Игра уже запущена.";return;}
     if([self nativeBridgeHasApp:self.appID.stringValue])[self nativePreflight:self.appID.stringValue registrationOnly:NO];
     else [self nativeBridgeStage:sender];
@@ -2133,6 +2222,14 @@ static const CGFloat SLLibraryArtLeading = 13;
             if([a runModal]==NSAlertFirstButtonReturn){[self showOfficialSteam:nil];[self watchFirstProfile];}
         }
         if(success&&[st[@"official_account"] isKindOfClass:[NSString class]]&&[st[@"official_account"] isEqualToString:@"matched"]){self.officialAccountPrompted=NO;self.startupAccountMatched=YES;if(!self.profilePrompted&&![self nativeBridgeActive])[self watchFirstProfile];if(self.startupHideDeadline>0)self.startupHideDeadline=MAX(self.startupHideDeadline,[NSProcessInfo processInfo].systemUptime+30);[self updatePollTimer];}
+        if([op isEqualToString:@"native_delete_prepare"]){
+            if(success)[self beginRemoval:st];
+            return;
+        }
+        if([op isEqualToString:@"native_delete_finish"]){
+            if(success){[self.registeredApps removeObject:st[@"native_app"]];[self updateInstalls];[self filter:nil];[self updateAction];}
+            return;
+        }
         if([op isEqualToString:@"sync_cloud"]){
             NSString *summary=msg?:@"Steam Cloud: синхронизация не подтверждена.";
             if([st[@"cloud_review"] isKindOfClass:[NSDictionary class]]){
@@ -2140,6 +2237,30 @@ static const CGFloat SLLibraryArtLeading = 13;
             }
             self.statusLabel.stringValue=summary;
             [self runtimeLog:summary];
+            NSDictionary *batch=[st[@"cloud_replace_batch"] isKindOfClass:[NSDictionary class]]?st[@"cloud_replace_batch"]:nil;
+            NSString *token=[batch[@"token"] isKindOfClass:[NSString class]]?batch[@"token"]:nil;
+            NSString *cloudApp=[st[@"native_app"] isKindOfClass:[NSString class]]?st[@"native_app"]:nil;
+            NSString *cloudAccount=[st[@"cloud_account"] isKindOfClass:[NSString class]]?st[@"cloud_account"]:nil;
+            NSInteger count=[batch[@"count"] integerValue], replaced=[batch[@"replaced"] integerValue], added=[batch[@"new"] integerValue];
+            if(completed&&!paused&&!success&&token.length==64&&
+               [token rangeOfString:@"^[0-9a-f]{64}$" options:NSRegularExpressionSearch].location!=NSNotFound&&
+               count>0&&count<=256&&replaced>0&&added>=0&&replaced+added==count&&
+               [cloudApp isEqualToString:self.appID.stringValue]&&[cloudAccount isEqualToString:[self accountKey]]){
+                [self cancelPreviewTimer];
+                NSAlert *a=[NSAlert new];a.alertStyle=NSAlertStyleWarning;
+                a.messageText=@"Локальный и облачный прогресс различаются";
+                a.informativeText=[NSString stringWithFormat:@"Игра: %@\nФайлов для отправки: %ld (заменить в облаке: %ld, новых: %ld).\n\nЕсли выберешь Mac, прежние облачные версии этих файлов будут заменены. Локальные файлы не изменятся. Автоматически определить, какой прогресс дальше, нельзя.",[self downloadName:cloudApp],(long)count,(long)replaced,(long)added];
+                [a addButtonWithTitle:@"Отмена"];[a addButtonWithTitle:@"Отправить файлы с Mac"];
+                if([a runModal]==NSAlertSecondButtonReturn){
+                    if(!self.task&&!self.pendingPrepared&&!self.deferredPlayArgs&&!self.profileRestartPending&&![self hasTrackedGames]&&
+                       [cloudApp isEqualToString:self.appID.stringValue]&&[cloudAccount isEqualToString:[self accountKey]]){
+                        [self cancelPreviewTimer];
+                        [self start:@[@"sync_cloud",cloudApp,[@"replace:" stringByAppendingString:token]]];
+                        return;
+                    }
+                    self.statusLabel.stringValue=@"Cloud: состояние изменилось. Нажми Cloud заново.";
+                }else self.statusLabel.stringValue=@"Cloud: выбор отменён. Ничего не заменено.";
+            }
         }
         if([@[@"native_stage",@"native_launch",@"native_release"] containsObject:op]){
             [self updateCloudStatus];[self runtimeLog:msg?:@"Native Bridge: нет результата"];
@@ -2256,6 +2377,7 @@ static const CGFloat SLLibraryArtLeading = 13;
     [self.cloudButton setAccessibilityHelp:hint];
 }
 - (void)cloudSyncMenu:(id)sender {
+    if([self.removalRequest[@"app"] isEqual:self.appID.stringValue]){self.statusLabel.stringValue=@"Дождись удаления игры.";return;}
     if(self.task||self.pendingPrepared||self.deferredPlayArgs||self.profileRestartPending||[self hasTrackedGames]){self.statusLabel.stringValue=@"Cloud: заверши игру и дождись окончания текущей операции.";return;}
     if(![self validApp]||![self nativeBridgeHasApp:self.appID.stringValue]||[[self accountKey] isEqualToString:@"local"]){self.statusLabel.stringValue=@"Cloud: выбери зарегистрированную игру.";return;}
     [self cancelPreviewTimer];
@@ -2271,6 +2393,6 @@ static const CGFloat SLLibraryArtLeading = 13;
 - (BOOL)windowShouldClose:(NSWindow *)sender {return [self canCloseForWork];}
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)app {return [self canCloseForWork]?NSTerminateNow:NSTerminateCancel;}
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app{return YES;}
-- (void)applicationWillTerminate:(NSNotification *)n { [self.timer invalidate];self.timer=nil;[[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:self];[self cancelPreviewTimer];if(self.task.isRunning)[self.task terminate];for(NSNumber *pid in [self.sessions.allKeys copy])[self finishSession:pid]; [self clearWorkerState]; }
+- (void)applicationWillTerminate:(NSNotification *)n { [self stopRemovalWatch];[self.timer invalidate];self.timer=nil;[[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:self];[self cancelPreviewTimer];if(self.task.isRunning)[self.task terminate];for(NSNumber *pid in [self.sessions.allKeys copy])[self finishSession:pid]; [self clearWorkerState]; }
 @end
 int main(int argc,const char **argv) { @autoreleasepool { NSApplication *app=[NSApplication sharedApplication]; app.activationPolicy=NSApplicationActivationPolicyRegular; Controller *controller=[Controller new]; app.delegate=controller; [app run]; } return 0; }

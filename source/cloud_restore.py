@@ -7,10 +7,11 @@ from cloud_netdiag import TransportReadbackRetry, host_marker
 
 @dataclass(frozen=True,repr=False)
 class CloudDownload:
-    """Resolve missing download links on demand, without persisting the client."""
+    """Resolve a current file-specific download grant without persisting it."""
     client: object
     app: int
     name: str
+    listed_url: str = ""
 
     def request(self,expected):
         response=rpc(self.client,'ClientFileDownload',dict(appid=self.app,filename=self.name))
@@ -42,10 +43,39 @@ def verified_payload(raw,expected):
     return raw
 
 def fetch(http,url,expected):
-    from requests.exceptions import RequestException
     need(0<=expected[0]<=MAX_BYTES,'Недопустимый размер файла Steam Cloud')
-    if isinstance(url,CloudDownload):url,headers=url.request(expected)
-    else:url,headers=allowed_url(url),{}
+    if not isinstance(url,CloudDownload):
+        return _fetch(http,allowed_url(url),{},expected)
+    target=url
+    if not target.listed_url or target.listed_url.startswith('http://'):
+        address,headers=target.request(expected)
+        return _fetch(http,address,headers,expected)
+    listed=allowed_url(target.listed_url)
+    try:
+        return _fetch(http,listed,{},expected)
+    except TransportReadbackRetry as e:
+        if e.status!=404:raise
+        # The list can expose a CDN path which no longer resolves. Request
+        # a file-specific grant for the original app/name and exact revision.
+        # A 404 is never evidence of deletion or permission to write.
+        original=str(e)
+    try:
+        address,headers=target.request(expected)
+    except Stop as e:
+        raise Stop(original+' Valve не выдала актуальную ссылку: '+str(e)) from None
+    if address==listed and not headers:
+        raise Stop(original+' Valve вернула ту же ссылку; файл не подтверждён.') from None
+    try:
+        return _fetch(http,address,headers,expected)
+    except TransportReadbackRetry as e:
+        # Keep retry type for existing committed-file readback polling. For a
+        # missing old revision the outer engine still stops before permitting PUT.
+        reason=str(e)
+        e.args=(original+' Проверка по актуальной ссылке Valve: '+reason,)
+        raise e from None
+
+def _fetch(http,url,headers,expected):
+    from requests.exceptions import RequestException
     received=bytearray()
     try:
         with http.get(url,headers=headers,timeout=(8,15),allow_redirects=False,stream=True) as resp:

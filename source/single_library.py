@@ -43,6 +43,16 @@ def idle(home,app,stopped,reader=b.load_vdf):
 
 def begin(root,home,app,steamid,config,stopped,reader=b.load_vdf,required_bytes=0):
     idle(home,app,stopped,reader);b.no_pending(root);b.official_account(home,str(steamid),reader)
+    stale=b.marker(root,app)
+    if stale and not os.path.lexists(stale['folder']):
+        # Steam may have removed the game via its own UI. Only discard an
+        # absent preparation after checking account, no ACF and idle slot.
+        b.need(str(stale['steamid'])==str(steamid),'Другой аккаунт Native Bridge')
+        idle(home,app,stopped,reader);b.no_pending(root)
+        b.need(not os.path.lexists(stale['folder']),'Папка игры вновь появилась.')
+        games=b.records(root);games.pop(str(app),None)
+        if games:b.publish(root,games)
+        else:(root/b.MARK).unlink()
     b.need(not b.marker(root,app),'Игра уже зарегистрирована Native Bridge')
     # A fresh Steam client may not have created steamapps yet. Check the
     # existing Steam root, not a nonexistent child, before making directories.

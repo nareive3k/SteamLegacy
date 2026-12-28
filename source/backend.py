@@ -505,6 +505,24 @@ def main():
     operation = sys.argv[1] if len(sys.argv) > 1 else ''
     if native_bridge.blocked(ROOT,operation) or operation in ('backup_saves','import'):
         status('Native Bridge: штатный Steam владеет сессией; старый механизм Cloud и прямой запуск отключены.',done=True,ok=False);return
+    if operation in ('native_delete_prepare','native_delete_finish'):
+        import game_removal
+        try:
+            native_bridge.need(len(sys.argv)==4,'Неверный запрос удаления.')
+            app=str(as_id(sys.argv[2]));home=Path.home()
+            sid=str((read_json(LIBRARY,{}) or {}).get('steamid',''))
+            native_bridge.need(bool(re.fullmatch(r'[0-9]{17}',sid)),'Сначала войди в Steam.')
+            if operation=='native_delete_prepare':
+                request=game_removal.prepare(ROOT,home,app,sid,sys.argv[3])
+                status('Удаление подготовлено.',done=True,ok=True,native_app=app,removal=request)
+            else:
+                message=game_removal.finish(ROOT,home,app,sid,sys.argv[3])
+                status(message,done=True,ok=True,native_app=app)
+        except (native_bridge.Stop,OSError,ValueError,TypeError,subprocess.SubprocessError) as e:
+            status(str(e) if isinstance(e,native_bridge.Stop) else 'Не удалось безопасно завершить удаление. Оставшиеся файлы сохранены.',done=True,ok=False)
+        except Exception:
+            status('Не удалось безопасно завершить удаление. Проверь игру в Steam.',done=True,ok=False)
+        return
     if operation=='native_release':
         try:status(native_bridge.release(ROOT,Path.home(),lambda:not official_steam_running(),app=sys.argv[2] if len(sys.argv)>2 else None),done=True,ok=True)
         except (native_bridge.Stop,OSError,ValueError) as e:status('Native Bridge: '+(str(e) if isinstance(e,native_bridge.Stop) else type(e).__name__),done=True,ok=False)
@@ -772,6 +790,7 @@ def main():
                              if result['equal'] else 'Cloud: облачных сохранений для macOS не найдено. Можно играть.')),
                     'partial_pull': 'Cloud: скачано отсутствующих: {download}. Разные версии: {conflicts}. Ничего не заменено и не отправлено.',
                     'replace': 'Cloud: облачный файл заменён локальным и проверен скачиванием.',
+                    'replace_batch': 'Cloud: отправлено и проверено {upload} (выбраны файлы Mac).',
                     'push': ('Cloud: отправлено и проверено {upload}.' if result['upload'] else
                              'Cloud: новых изменений для отправки нет.'),
                     'verify': 'Cloud: предыдущая отправка подтверждена скачиванием. Повторной записи не было.',
@@ -784,10 +803,13 @@ def main():
                     message='Cloud: локальные сохранения найдены. Для первой отправки запусти игру через «Играть», выйди и нажми Cloud.'
                 if result.get('restored'):
                     message='Cloud: получено файлов: {download}. Пропавшие восстановлены, существующие не заменены.'.format(**result)
+                if result.get('storage_mode')=='steamlegacy':
+                    message=message.replace('Cloud:','Cloud (формат SteamLegacy):',1)
                 status(message,done=True,ok=True,native_app=str(app),cloud_phase=result['phase'],
                        cloud_conflict_paths=result.get('conflict_paths'), cloud_replace_reviews=result.get('replace_reviews'))
             except manual_cloud_sync.OccupiedSaves as e:
-                status(str(e),done=True,ok=False,native_app=str(app),cloud_conflict_paths=e.paths,cloud_replace_reviews=e.reviews)
+                status(str(e),done=True,ok=False,native_app=str(app),cloud_conflict_paths=e.paths,cloud_replace_reviews=e.reviews,
+                       cloud_replace_batch=e.batch,cloud_account=steamid)
             except (cloud_slot.Stop,native_bridge.Stop,OSError,ValueError) as e:
                 detail=str(e) if isinstance(e,(cloud_slot.Stop,native_bridge.Stop)) else {
                     PermissionError:'Нет доступа к папке сохранений. Проверь права доступа.',
