@@ -17,7 +17,7 @@ if [[ -e "$TARGET" ]]; then
     oldplist="$TARGET/Contents/Info.plist"
     ident="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$oldplist" 2>/dev/null || true)"
     ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$oldplist" 2>/dev/null || true)"
-    [[ "$ident" == local.steamlegacy.client && ( "$ver" == 6075 || "$ver" == 6076 || "$ver" == 6077 || "$ver" == 6078 || "$ver" == 6079 || "$ver" == 6080 || "$ver" == 6081 || "$ver" == 6082 || "$ver" == 6083 || "$ver" == 6084 || "$ver" == 6085 || "$ver" == 6086 || "$ver" == 6087 || "$ver" == 6088 || "$ver" == 6089 || "$ver" == 6090 ) ]] || fail 'Существующая установка не 6075/6076/6077/6078/6079/6080/6081/6082/6083/6084/6085/6086/6087/6088/6089/6090. Ничего не заменено.'
+    [[ "$ident" == local.steamlegacy.client && ( "$ver" == 6075 || "$ver" == 6076 || "$ver" == 6077 || "$ver" == 6078 || "$ver" == 6079 || "$ver" == 6080 || "$ver" == 6081 || "$ver" == 6082 || "$ver" == 6083 || "$ver" == 6084 || "$ver" == 6085 || "$ver" == 6086 || "$ver" == 6087 || "$ver" == 6088 || "$ver" == 6089 || "$ver" == 6090 || "$ver" == 6091 || "$ver" == 6092 || "$ver" == 6093 || "$ver" == 6094 || "$ver" == 6095 || "$ver" == 6096 ) ]] || fail 'Существующая установка не 6075/6076/6077/6078/6079/6080/6081/6082/6083/6084/6085/6086/6087/6088/6089/6090/6091/6092/6093/6094/6095/6096. Ничего не заменено.'
     update=1
 fi
 # The only installer-initiated confirmation is Apple's own CLT dialog when
@@ -32,7 +32,7 @@ if ! sl_clt_ready; then
     done
     sl_clt_ready || fail 'Apple Command Line Tools не установлены; повтори запуск после системной установки. Ничего не заменено.'
 fi
-BUILD="$(mktemp -d "${TMPDIR:-/tmp}/steamlegacy6090.XXXXXX")"
+BUILD="$(mktemp -d "${TMPDIR:-/tmp}/steamlegacy6096.XXXXXX")"
 trap '/bin/rm -rf "$BUILD"' EXIT
 APP="$BUILD/SteamLegacy.app"
 /usr/bin/ditto "$APP_TEMPLATE" "$APP"
@@ -44,7 +44,7 @@ echo 'Готовлю иконку штатными средствами macOS…
 source "$HERE/source/build_icon.sh"
 sl_build_icon "$HERE/source/SteamLegacyIcon.png" "$BUILD" "$R/SteamLegacy.icns" || fail 'Штатная сборка или проверка ICNS не прошла. Предыдущая установка сохранена.'
 echo 'Новая ICNS создана iconutil и прочитана системным декодером.'
-echo 'Собираю SteamLegacy 6090 для Intel Mac…'
+echo 'Собираю SteamLegacy 6096 для Intel Mac…'
 /usr/bin/xcrun clang -arch x86_64 -mmacosx-version-min=10.14 -fobjc-arc -framework Cocoa -framework CoreImage -framework CoreGraphics -framework ImageIO -framework QuartzCore "$HERE/source/main.m" "$HERE/source/resource_panel.m" -o "$APP/Contents/MacOS/SteamLegacy"
 /usr/bin/xcrun clang -arch x86_64 -mmacosx-version-min=10.14 -fobjc-arc -framework Foundation -framework Security "$HERE/source/keychain.m" -o "$R/sl-keychain"
 /usr/bin/xcrun clang -arch x86_64 -mmacosx-version-min=10.14 -fobjc-arc -framework Foundation -framework CFNetwork "$HERE/source/cloud_proxy.m" -o "$R/sl-cloud-proxy"
@@ -76,7 +76,7 @@ import py_compile, sys
 from pathlib import Path
 assert sys.version_info[:2] == (3, 11)
 source, target = map(Path, sys.argv[1:])
-for name in ("backend", "persistent_worker", "parallel_actions", "cloud_netdiag", "cloud_proxy", "cloud_slot", "cloud_restore", "unified_cloud"):
+for name in ("backend", "persistent_worker", "parallel_actions", "cloud_netdiag", "cloud_proxy", "cloud_slot", "cloud_restore", "unified_cloud", "native_bridge", "single_library", "game_removal"):
     py_compile.compile(str(source / (name + ".py")), cfile=str(target / (name + ".pyc")), dfile=name + ".py",
                        doraise=True, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
 PYCOMPILE
@@ -85,7 +85,7 @@ SELF="$("$PYTHON" -E -s -B onboarding.pyc --self-test)"
 printf '%s\n' "$SELF"
 "$PYTHON" -E -s -B -c 'from pydepotdownloader import steam3_session
 import backend, credentials, managed_runtime, persistent_worker, session_cache, parallel_actions
-import cloud_session, process_session, unified_cloud, cloud_netdiag, cloud_proxy, manual_cloud_sync, manual_cloud_paths, universal_save, compat'
+import cloud_session, process_session, unified_cloud, cloud_netdiag, cloud_proxy, manual_cloud_sync, manual_cloud_paths, universal_save, compat, game_removal'
 if [[ "$update" == 0 ]]; then
     sl_prepare_steam
 else

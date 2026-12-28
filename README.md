@@ -1,26 +1,27 @@
 # SteamLegacy
 
-**Библиотека Steam на старом Intel Mac. Актуальная версия: 1.0.5 (6090).**
+**Библиотека Steam на старом Intel Mac. Актуальная версия: 1.0.6 (6096).**
 
 SteamLegacy помогает находить, устанавливать и запускать совместимые версии купленных игр на macOS Mojave 10.14.6. Официальный клиент Steam остаётся запущенным в фоне.
 
-[![Скачать SteamLegacy 1.0.5](https://img.shields.io/badge/Скачать-SteamLegacy_1.0.5-FF984D?style=for-the-badge)](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.5/SteamLegacy-1.0.5-6090-macOS-Intel.zip) · [Установка](#установка) · [Гайд: Steam на Mojave](https://steam-mojave-start.coralmagpie3.chatgpt.site) · [Исходники](source) · [Релиз 1.0.5](https://github.com/nareive3k/SteamLegacy/releases/tag/v1.0.5)
+[![Скачать SteamLegacy 1.0.6](https://img.shields.io/badge/Скачать-SteamLegacy_1.0.6-FF984D?style=for-the-badge)](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.6/SteamLegacy-1.0.6-6096-macOS-Intel.zip) · [Установка](#установка) · [Гайд: Steam на Mojave](https://steam-mojave-start.coralmagpie3.chatgpt.site) · [Исходники](source) · [Релиз 1.0.6](https://github.com/nareive3k/SteamLegacy/releases/tag/v1.0.6)
 
-![SteamLegacy на macOS Mojave: библиотека слева, карточка Dead Cells справа](steamlegacy-split.png)
+![Библиотека SteamLegacy на macOS Mojave: библиотека слева, карточка Dead Cells справа](steamlegacy-split.png)
 
 ![SteamLegacy: библиотека на всю ширину окна](steamlegacy-library.png)
 
-## Что нового в 1.0.5 (6090)
+## Что нового в 1.0.6 (6096)
 
-- **Более прозрачный интерфейс.** Мягкие внешние контуры, светлые нейтральные стеклянные панели и строки, более насыщенный плавно размытый фон. Текст, обложка, яркая кнопка «Играть» и размещение сохранены. Нет новых таймеров или живого размытия.
-- **Новая иконка SL.** Оригинальный чёрно-белый геймпад, подготовленный в стандартном формате ICNS, включая Retina. Установщик собирает и проверяет иконку штатными средствами macOS до замены приложения; регистрирует только SteamLegacy в Launch Services.
-- **Установка без лишних вопросов.** Обычное обновление и установка при наличии зависимостей выполняются без собственных диалогов и пауз SteamLegacy. Если нет Command Line Tools, открывается штатная установка Apple. На полностью чистом Mac без Python может потребоваться разрешение в подписанном системном установщике Python. Системные разрешения не обходятся.
-- При новой или изменённой иконке установщик обновляет только Dock текущего пользователя, если он запущен. При неизменной иконке Dock не перезапускается; глобальные кэши не сбрасываются. Cloud, прокси и остальные функции сохранены.
+- **Сохранения из «Документов» и Application Support.** Поддержка подтверждённых папок и игровых слотов, включая нестандартные расширения. Ручная синхронизация через кнопку Cloud по-прежнему проверяет файлы после отправки. Отдельный формат SteamLegacy используется, когда штатного облачного набора нет; сохраняется структура каталогов. Штатный Steam Cloud оставьте выключенным. Распознавание этих отдельных имён обычным Steam Cloud не проверялось.
+- **Steam Remote Storage.** Улучшено обнаружение сохранений в `userdata` и отправка проверенных файлов; SteamLegacy не записывает данные напрямую в кэш Steam.
+- **Конфликты сохранений.** При различии локальных и облачных файлов можно подтвердить отправку актуальных копий с Mac. Прерванные операции проверяются по журналу и фактическим байтам; незавершённая отправка больше не блокирует корректно подтверждённую операцию. Обновляется устаревшая ссылка Cloud при HTTP 404, без слепого повторения записи.
+- **Удаление и смена сборки.** Простая команда «Удалить» и распознавание реально установленной ветки официального Steam. Игру можно удалить и установить другую версию. Перед удалением убедитесь, что прогресс сохранён.
+- Регистрация, лицензии и запуск игр остаются за официальным Steam. Системный HTTPS-прокси, интерфейс, ручная синхронизация и установка без лишних диалогов сохранены.
 
 ## Steam Cloud и сеть
 
 - **Системный прокси macOS для Cloud.** SteamLegacy использует системный выбор маршрута для HTTPS GET/PUT, включая правила исключений. Поддержаны прямое соединение и стандартный HTTP CONNECT, используемый в настройке Secure Web Proxy (HTTPS). SOCKS, PAC и прокси с отдельной авторизацией не поддерживаются; скрытого обхода через прямой маршрут нет.
-- **Безопасный транспорт.** Исходный сервер Steam Cloud, HTTPS и проверка сертификата сохранены. Настройки macOS не меняются. Автоматические повторы отправки не добавлены; журнал, защита от повторной записи и ручная кнопка Cloud работают в ручном режиме.
+- **Безопасный транспорт.** Исходный сервер Steam Cloud, HTTPS и проверка сертификата сохранены. Настройки macOS не меняются. Автоматические повторы отправки не добавлены; журнал, защита от повторной записи и ручная кнопка Cloud работают без изменений.
 - **Проверка маршрута.** `SteamLegacy-Cloud-Proxy.command` из полного архива показывает выбранный системой тип маршрута и проверяет только публичные HTTPS-корни двух серверов, не читая и не отправляя сохранения.
 
 ## Синхронизация, совместимость и загрузки
@@ -45,7 +46,7 @@ SteamLegacy помогает находить, устанавливать и з�
 
 ## Установка
 
-1. Скачайте и полностью распакуйте [ZIP 6090](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.5/SteamLegacy-1.0.5-6090-macOS-Intel.zip). Это полный архив: подходит для чистой установки и прямого обновления, устанавливать дополнительные сборки не нужно.
+1. Скачайте и полностью распакуйте [ZIP 6096](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.6/SteamLegacy-1.0.6-6096-macOS-Intel.zip). Это полный архив: подходит для чистой установки и прямого обновления, устанавливать дополнительные сборки не нужно.
 2. Если SteamLegacy открыт, закройте его (⌘Q). Официальный Steam можно оставить открытым. Запустите `install.command`.
 3. Нужны Apple Command Line Tools; при их отсутствии установщик открывает штатную установку Apple. Полный Xcode не нужен. При первой установке нужен интернет; если отсутствует Python 3.11, может потребоваться системное разрешение на его установку. Установщик собирает Intel-приложение с целевой системой macOS 10.14 до замены, при обновлении Steam и игры не переустанавливаются.
 
@@ -54,16 +55,16 @@ SteamLegacy помогает находить, устанавливать и з�
 
 ## Исходники и вход в Steam
 
-[Исходники](source) соответствуют исполняемому коду сборки 6090; полный установочный архив также содержит сборочный шаблон и инструкции.
+[Исходники](source) соответствуют исполняемому коду сборки 6096; полный установочный архив также содержит сборочный шаблон и инструкции.
 
 Сессия по умолчанию хранится локально в файле; её можно перенести в macOS Keychain. [Как это устроено](source#как-работает-вход). Не публикуйте QR-коды, токены, полный журнал или подписанные ссылки Steam Cloud.
 
 ## Совместимость и проверка
 
-В ходе разработки на реальном Intel Mac с macOS Mojave 10.14.6 автор подтвердил синхронизацию файлов Fahrenheit через системный HTTPS-прокси и отображение новой иконки. Для актуальной сборки 6090 пройдены 59 синтетических регрессионных тестов и сценарии полного установщика (подстановки системных инструментов): обновление, чистая установка, отсутствующие CLT и сохранение прежней версии при ошибке. Нативная установка 6090 ещё не подтверждена. Это не означает проверку всех игр, типов прокси или измерение производительности. Совместимость и Steam Cloud зависят от игры, версии и сети. Приложение не подписано Developer ID.
+Автор подтвердил работу сборки 6096 на реальном Intel Mac с macOS Mojave 10.14.6. При выпуске 1.0.6 сохранена логика проверенной сборки. Пройдены 141 автоматический тест и сценарии полного установщика с подстановками системных инструментов. Это не означает проверку всех игр, типов облачного хранения, сетей или измерение производительности. Приложение не подписано Developer ID.
 
 SteamLegacy не связан с Valve. Требуется собственный аккаунт Steam и лицензия на игру.
 
 ## English summary
 
-SteamLegacy 1.0.5 (build 6090) targets Intel Macs running macOS Mojave 10.14.6. New: more transparent neutral glass panels, subtle exterior contour shadows, a slightly richer smoothly blurred cover backdrop, the original black-and-white SL controller icon, and a streamlined installer. Native iconutil generates and validates the icon before replacement; Launch Services registers only SteamLegacy. A changed icon refreshes only the current user's Dock; no global caches are reset. No SteamLegacy confirmation prompts when dependencies are available; missing Apple Command Line Tools use Apple's native installer, and a completely clean Mac may still require system authorization to install Python. Cloud procedure, TLS-verified macOS HTTPS proxy support, concurrent download/play, no SteamLegacy-imposed bandwidth cap and other functions remain unchanged. Download the [full installer](https://github.com/nareive3k/SteamLegacy/releases/download/v1.0.5/SteamLegacy-1.0.5-6090-macOS-Intel.zip), unpack it and run `install.command`. The app builds locally before replacing an older version; official Steam and saves remain in place. During development, the author confirmed the custom app icon and Fahrenheit Cloud synchronization on native Mojave. Build 6090 passed 59 synthetic regression tests and mocked full installer scenarios; native 6090 installation is not yet confirmed.
+Full Intel Mojave installer. New: manual Cloud synchronization of verified saves in Documents/Application Support, qualified Steam Remote Storage uploads without writing into Steam's cache, explicit conflict resolution, safer interrupted upload recovery and stale download link handling, improved game deletion and installed branch detection. The separate save format is synchronized by SteamLegacy; native Steam Cloud should remain disabled. Native Steam Cloud recognition of those separate names has not been tested. Official Steam handles licensing, registration and launching. Author confirmed build 6096 working on native Mojave; 141 automated tests and mocked full installer scenarios passed. Only version metadata and documentation changed for this release.
